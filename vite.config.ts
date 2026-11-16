@@ -2,6 +2,7 @@ import react from '@vitejs/plugin-react';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
+import { handleAccountRequest } from './src/server/account.js';
 import {
   createGenerateHooksResponse,
   createRewriteHookResponse,
@@ -11,7 +12,14 @@ import {
   streamGenerateHooks,
   wantsHookStream,
 } from './src/server/hookStream.js';
+import {
+  acceptMethod,
+  getApiKeys,
+  sendJson,
+  withQuota,
+} from './src/server/http.js';
 import { createExpandHookResponse } from './src/server/scriptExpansion.js';
+import type { MeteredAction } from './src/types/plans.js';
 
 const readRequestBody = async (request: IncomingMessage): Promise<unknown> => {
   const chunks: Uint8Array[] = [];
@@ -33,146 +41,112 @@ const readRequestBody = async (request: IncomingMessage): Promise<unknown> => {
   return JSON.parse(rawBody) as unknown;
 };
 
-const sendJson = (
-  response: ServerResponse,
-  statusCode: number,
-  payload: unknown,
-): void => {
-  response.statusCode = statusCode;
-  response.setHeader('Content-Type', 'application/json');
-  response.end(JSON.stringify(payload));
+const meteredRoutes: Record<string, MeteredAction> = {
+  '/api/generate-hooks': 'generate',
+  '/api/rewrite-hook': 'rewrite',
+  '/api/expand-hook': 'expand',
 };
 
-const getApiKeysFromEnv = (): string[] =>
-  Array.from(
-    new Set(
-      [
-        process.env.GEMINI_API_KEY,
-        process.env.GEMINI_API_KEY_1,
-        process.env.GEMINI_API_KEY_2,
-        process.env.GEMINI_API_KEY_3,
-        process.env.GEMINI_API_KEY_4,
-        process.env.GEMINI_API_KEY_5,
-      ]
-        .map((key) => key?.trim())
-        .filter(
-          (key): key is string => typeof key === 'string' && key.length > 0,
-        ),
-    ),
-  );
-
+// Mirrors the Vercel functions so `npm run dev` behaves like production,
+// including the per-visitor limits.
 const localApiPlugin = (envApiKeys: string[], geminiModel: string): Plugin => ({
-  name: 'virality-ai-local-api',
+  name: 'hooklab-local-api',
   configureServer(server) {
-    const handleLocalApiRequest = async (
+    const handle = async (
+      path: string,
       request: IncomingMessage,
       response: ServerResponse,
     ): Promise<void> => {
-      if (request.method !== 'POST') {
-        response.setHeader('Allow', 'POST');
-        sendJson(response, 405, { error: 'Method not allowed.' });
+      const isAccount = path === '/api/account';
+      if (
+        !acceptMethod(request, response, isAccount ? ['GET', 'POST'] : ['POST'])
+      ) {
         return;
       }
 
+      let body: unknown;
       try {
-        const body = await readRequestBody(request);
-        const apiKeys =
-          envApiKeys.length > 0 ? envApiKeys : getApiKeysFromEnv();
-        const options = {
-          apiKeys,
-          body,
-          ip: request.socket.remoteAddress ?? 'unknown',
-          model: geminiModel,
-        };
+        body = request.method === 'POST' ? await readRequestBody(request) : {};
+      } catch {
+        sendJson(response, 400, { error: 'Invalid JSON body.' });
+        return;
+      }
 
-        if (wantsHookStream(request.headers.accept)) {
-          await streamGenerateHooks(response, options);
-          return;
+      if (isAccount) {
+        await handleAccountRequest(request, response, body);
+        return;
+      }
+
+      const action = meteredRoutes[path];
+      const options = {
+        apiKeys: envApiKeys.length > 0 ? envApiKeys : getApiKeys(),
+        body,
+        model: geminiModel,
+      };
+
+      await withQuota(action, request, response, async () => {
+        if (action === 'generate' && wantsHookStream(request.headers.accept)) {
+          return streamGenerateHooks(response, options);
         }
 
-        const result = await createGenerateHooksResponse(options);
+        const result = await (action === 'generate'
+          ? createGenerateHooksResponse(options)
+          : action === 'rewrite'
+            ? createRewriteHookResponse(options)
+            : createExpandHookResponse(options));
         sendJson(response, result.status, result.payload);
-      } catch (error) {
-        sendJson(response, 500, {
-          error:
-            error instanceof SyntaxError
-              ? 'Invalid JSON body.'
-              : 'Could not cut those hooks.',
-        });
-      }
+        return result.status;
+      });
     };
 
-    const handleLocalRewriteRequest = async (
-      request: IncomingMessage,
-      response: ServerResponse,
-    ): Promise<void> => {
-      if (request.method !== 'POST') {
-        response.setHeader('Allow', 'POST');
-        sendJson(response, 405, { error: 'Method not allowed.' });
+    server.middlewares.use((request, response, next) => {
+      const path = request.url?.split('?')[0] ?? '';
+
+      if (path !== '/api/account' && !(path in meteredRoutes)) {
+        next();
         return;
       }
 
-      try {
-        const body = await readRequestBody(request);
-        const apiKeys =
-          envApiKeys.length > 0 ? envApiKeys : getApiKeysFromEnv();
-        const handler = request.url?.startsWith('/api/expand-hook')
-          ? createExpandHookResponse
-          : createRewriteHookResponse;
-        const result = await handler({
-          apiKeys,
-          body,
-          ip: request.socket.remoteAddress ?? 'unknown',
-          model: geminiModel,
-        });
-
-        sendJson(response, result.status, result.payload);
-      } catch (error) {
-        sendJson(response, 500, {
-          error:
-            error instanceof SyntaxError
-              ? 'Invalid JSON body.'
-              : 'Could not rewrite that hook.',
-        });
-      }
-    };
-
-    server.middlewares.use('/api/generate-hooks', (request, response) => {
-      void handleLocalApiRequest(request, response);
-    });
-
-    server.middlewares.use((request, response, next) => {
-      if (
-        ['/api/rewrite-hook', '/api/expand-hook'].includes(
-          request.url?.split('?')[0] ?? '',
-        )
-      ) {
-        void handleLocalRewriteRequest(request, response);
-      } else {
-        next();
-      }
+      handle(path, request, response).catch(() => {
+        if (!response.headersSent) {
+          sendJson(response, 500, {
+            error: 'Something went wrong on our end.',
+          });
+        } else {
+          response.end();
+        }
+      });
     });
   },
 });
 
+// Server-only settings the local API reads from process.env, as on Vercel.
+const serverEnvKeys = [
+  'LICENSE_SECRET',
+  'REVOKED_LICENSE_IDS',
+  'DAILY_REQUEST_BUDGET',
+  'UPSTASH_REDIS_REST_URL',
+  'UPSTASH_REDIS_REST_TOKEN',
+  'KV_REST_API_URL',
+  'KV_REST_API_TOKEN',
+];
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
 
-  const apiKeys = [
-    env.GEMINI_API_KEY,
-    env.GEMINI_API_KEY_1,
-    env.GEMINI_API_KEY_2,
-    env.GEMINI_API_KEY_3,
-    env.GEMINI_API_KEY_4,
-    env.GEMINI_API_KEY_5,
-  ]
-    .map((key) => key?.trim())
-    .filter((key): key is string => typeof key === 'string' && key.length > 0);
+  for (const key of serverEnvKeys) {
+    if (process.env[key] === undefined && env[key] !== undefined) {
+      process.env[key] = env[key];
+    }
+  }
 
   return {
     plugins: [
       react(),
-      localApiPlugin(apiKeys, env.GEMINI_MODEL?.trim() || defaultGeminiModel),
+      localApiPlugin(
+        getApiKeys(env),
+        env.GEMINI_MODEL?.trim() || defaultGeminiModel,
+      ),
     ],
   };
 });
