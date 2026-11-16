@@ -17,7 +17,12 @@ export type ProductEvent =
   | 'practice_finished'
   | 'results_exported'
   | 'template_used'
-  | 'shared_link_opened';
+  | 'shared_link_opened'
+  | 'landing_cta'
+  | 'limit_reached'
+  | 'pro_interest'
+  | 'waitlist_joined'
+  | 'pro_key_added';
 
 export const trackEvent = (
   event: ProductEvent,

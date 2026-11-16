@@ -11,16 +11,31 @@ import type {
   CompareHooksResponse,
   CompareAnalysis,
 } from '../types/hooks';
+import {
+  meteredActions,
+  type LimitCode,
+  type MeteredAction,
+  type UsageSnapshot,
+} from '../types/plans';
+import { applyUsage, formatResetIn, getLicenseKey } from '../utils/account';
 
 export class HookLabApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    /** Set on 429 responses: why the request was turned away. */
+    public readonly code?: LimitCode,
   ) {
     super(message);
     this.name = 'HookLabApiError';
   }
 }
+
+const actionNouns: Record<MeteredAction, string> = {
+  generate: 'cuts',
+  rewrite: 'rewrites',
+  expand: 'outlines',
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -198,11 +213,69 @@ const readJson = async (response: Response): Promise<unknown> => {
   }
 };
 
+const isUsageSnapshot = (value: unknown): value is UsageSnapshot =>
+  isRecord(value) &&
+  meteredActions.includes(value.action as MeteredAction) &&
+  (value.plan === 'free' || value.plan === 'pro') &&
+  isScore(value.used) &&
+  isScore(value.limit) &&
+  isScore(value.resetAt);
+
+const readUsageHeader = (response: Response): UsageSnapshot | null => {
+  try {
+    const usage: unknown = JSON.parse(
+      response.headers.get('X-HookLab-Usage') ?? 'null',
+    );
+    return isUsageSnapshot(usage) ? usage : null;
+  } catch {
+    return null;
+  }
+};
+
+const postJson = (
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> => {
+  const licenseKey = getLicenseKey();
+
+  return fetch(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(licenseKey ? { 'X-HookLab-License': licenseKey } : {}),
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+};
+
 const throwApiError = (status: number, payload: unknown): never => {
   if (status === 429) {
+    const code = isRecord(payload) ? payload.code : undefined;
+    const usage = isRecord(payload) ? payload.usage : undefined;
+
+    if (code === 'daily_limit' && isUsageSnapshot(usage)) {
+      applyUsage(usage);
+      throw new HookLabApiError(
+        `You've used today's ${usage.limit} ${usage.plan === 'pro' ? '' : 'free '}${actionNouns[usage.action]}. They reset in ${formatResetIn(usage.resetAt)}.`,
+        status,
+        'daily_limit',
+      );
+    }
+
+    if (code === 'slow_down') {
+      throw new HookLabApiError(
+        'That was fast. Wait a few seconds and try again.',
+        status,
+        'slow_down',
+      );
+    }
+
     throw new HookLabApiError(
-      "Slow down — you've hit the rate limit. Try again in a bit.",
+      'HookLab is at its AI limit right now. Try again in a few minutes.',
       status,
+      'busy',
     );
   }
 
@@ -271,21 +344,22 @@ export const generateHooks = async (
   request: GenerateHooksRequest,
   onPreview?: (hooks: HookResult[]) => void,
 ): Promise<GenerateHooksResponse> => {
-  const response = await fetch('/api/generate-hooks', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(onPreview ? { Accept: 'application/x-ndjson' } : {}),
-    },
-    body: JSON.stringify(request),
-  });
+  const response = await postJson(
+    '/api/generate-hooks',
+    request,
+    onPreview ? { Accept: 'application/x-ndjson' } : {},
+  );
+  // A failed request is not charged, so usage is only applied on success.
+  const usage = readUsageHeader(response);
 
   if (
     onPreview &&
     response.ok &&
     response.headers.get('Content-Type')?.includes('application/x-ndjson')
   ) {
-    return readHookStream(response, onPreview);
+    const result = await readHookStream(response, onPreview);
+    if (usage) applyUsage(usage);
+    return result;
   }
 
   const payload = await readJson(response);
@@ -294,17 +368,15 @@ export const generateHooks = async (
     throwApiError(response.status, payload);
   }
 
-  return parseGenerateHooksResponse(payload);
+  const result = parseGenerateHooksResponse(payload);
+  if (usage) applyUsage(usage);
+  return result;
 };
 
 export const rewriteHook = async (
   request: RewriteHookRequest,
 ): Promise<RewriteHookResponse> => {
-  const response = await fetch('/api/rewrite-hook', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  });
+  const response = await postJson('/api/rewrite-hook', request);
 
   const payload = await readJson(response);
 
@@ -319,17 +391,15 @@ export const rewriteHook = async (
     );
   }
 
+  const usage = readUsageHeader(response);
+  if (usage) applyUsage(usage);
   return payload;
 };
 
 export const expandHook = async (
   request: ExpandHookRequest,
 ): Promise<ExpandHookResponse> => {
-  const response = await fetch('/api/expand-hook', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  });
+  const response = await postJson('/api/expand-hook', request);
 
   const payload = await readJson(response);
 
@@ -344,5 +414,7 @@ export const expandHook = async (
     );
   }
 
+  const usage = readUsageHeader(response);
+  if (usage) applyUsage(usage);
   return payload;
 };
