@@ -121,7 +121,7 @@ export function HistoryDrawer({
                         {entry.platform}
                       </span>
                       {entry.mode === 'roast' ? (
-                        <span className="rounded-[3px] border border-red-500/30 bg-red-500/10 px-1.5 py-0.5 font-mono text-[10px] text-red-400">
+                        <span className="rounded-[3px] border border-red/30 bg-red/10 px-1.5 py-0.5 font-mono text-[10px] text-red">
                           Roast
                         </span>
                       ) : entry.mode === 'compare' ? (
@@ -152,7 +152,7 @@ export function HistoryDrawer({
               <p className="font-mono text-xs uppercase tracking-widest text-muted">
                 No saved generations yet
               </p>
-              <p className="mt-1 font-mono text-[11px] text-muted/70">
+              <p className="mt-1 font-mono text-[11px] text-muted">
                 Hooks and roasts you generate will automatically be saved here for quick restoration.
               </p>
             </div>

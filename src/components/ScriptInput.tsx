@@ -55,7 +55,7 @@ export function ScriptInput({
             placeholder={placeholder}
             minLength={minLength}
             rows={6}
-            className="min-h-[132px] w-full resize-y rounded-md border border-white/10 border-t-2 border-t-cyan bg-surface px-4 py-4 font-mono text-sm leading-6 text-primary shadow-panel outline-none transition-colors placeholder:text-muted/70 focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:min-h-[160px] md:px-5 md:py-5 md:leading-7"
+            className="min-h-[132px] w-full resize-y rounded-md border border-white/10 border-t-2 border-t-cyan bg-surface px-4 py-4 font-mono text-sm leading-6 text-primary shadow-panel outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:min-h-[160px] md:px-5 md:py-5 md:leading-7"
           />
         </label>
         <label className="block">
@@ -69,7 +69,7 @@ export function ScriptInput({
             placeholder={placeholder}
             minLength={minLength}
             rows={6}
-            className="min-h-[132px] w-full resize-y rounded-md border border-white/10 border-t-2 border-t-cyan bg-surface px-4 py-4 font-mono text-sm leading-6 text-primary shadow-panel outline-none transition-colors placeholder:text-muted/70 focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:min-h-[160px] md:px-5 md:py-5 md:leading-7"
+            className="min-h-[132px] w-full resize-y rounded-md border border-white/10 border-t-2 border-t-cyan bg-surface px-4 py-4 font-mono text-sm leading-6 text-primary shadow-panel outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:min-h-[160px] md:px-5 md:py-5 md:leading-7"
           />
         </label>
       </div>
@@ -88,7 +88,7 @@ export function ScriptInput({
         placeholder={placeholder}
         minLength={minLength}
         rows={mode === 'roast' ? 4 : 5}
-        className={`w-full resize-y rounded-md border border-white/10 border-t-2 bg-surface px-4 py-4 font-mono text-sm leading-6 text-primary shadow-panel outline-none transition-colors placeholder:text-muted/70 focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:px-5 md:py-5 md:leading-7 ${
+        className={`w-full resize-y rounded-md border border-white/10 border-t-2 bg-surface px-4 py-4 font-mono text-sm leading-6 text-primary shadow-panel outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:px-5 md:py-5 md:leading-7 ${
           mode === 'roast'
             ? 'min-h-[112px] border-t-red focus:border-t-red md:min-h-[120px]'
             : 'min-h-[160px] border-t-amber focus:border-t-amber md:min-h-[160px]'

@@ -136,7 +136,7 @@ export function ControlsPanel({
               disabled={disabled}
               onChange={(event) => onNicheChange(event.target.value)}
               placeholder="e.g. home cooking, UPSC prep, indie SaaS"
-              className="min-h-11 w-full rounded-md border border-white/10 bg-bg/60 px-3 text-sm text-primary outline-none transition-colors placeholder:text-muted/70 focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:opacity-60"
+              className="min-h-11 w-full rounded-md border border-white/10 bg-bg/60 px-3 text-sm text-primary outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:opacity-60"
             />
           </label>
           <SegmentGroup

@@ -53,7 +53,7 @@ export function ComparisonSection() {
             <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-muted">
               ChatGPT
             </p>
-            <p className="mt-1 text-[13px] text-muted/70">
+            <p className="mt-1 text-[13px] text-muted">
               Generic prompt response
             </p>
           </div>
@@ -63,7 +63,7 @@ export function ComparisonSection() {
                 key={index}
                 className="flex items-start gap-2 text-sm leading-6 text-muted"
               >
-                <span className="mt-0.5 shrink-0 font-mono text-[11px] text-muted/50">
+                <span className="mt-0.5 shrink-0 font-mono text-[11px] text-muted">
                   {index + 1}.
                 </span>
                 <span>{hook}</span>
@@ -71,7 +71,7 @@ export function ComparisonSection() {
             ))}
           </ol>
           <div className="mt-4 border-t border-white/5 pt-3">
-            <p className="font-mono text-[10px] text-muted/50">
+            <p className="font-mono text-[10px] text-muted">
               No frameworks · No scoring · No explanation
             </p>
           </div>
@@ -93,7 +93,7 @@ export function ComparisonSection() {
               <p className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-amber">
                 HookLab.AI
               </p>
-              <p className="mt-1 text-[13px] text-muted/70">
+              <p className="mt-1 text-[13px] text-muted">
                 Purpose-built creator workflow
               </p>
             </div>
