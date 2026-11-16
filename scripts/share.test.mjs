@@ -18,7 +18,7 @@ assert.match(
   /property="og:image" content="https:\/\/hooklab\.example\/api\/og\?h=/,
 );
 assert.match(html, /name="twitter:card" content="summary_large_image"/);
-assert.match(html, /location\.replace\("https:\/\/hooklab\.example\/\?h=/);
+assert.match(html, /location\.replace\("https:\/\/hooklab\.example\/app\?h=/);
 assert.ok(
   !/location\.replace\([^)]*<\//.test(html),
   'Redirect script cannot close its tag',

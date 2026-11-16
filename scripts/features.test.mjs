@@ -49,8 +49,23 @@ assert.ok(
   ]).includes('"A ""quoted"" hook\nnext line"'),
 );
 
-const { createExpandHookResponse } = await load(
-  'src/server/scriptExpansion.ts',
+// One bundle, so the expansion handler and the test share the cooldown state.
+const { createExpandHookResponse, resetKeyCooldowns } = await build({
+  stdin: {
+    contents: `export { createExpandHookResponse } from './src/server/scriptExpansion.ts';
+export { resetKeyCooldowns } from './src/server/hookGeneration.ts';`,
+    resolveDir: '.',
+    loader: 'ts',
+  },
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  write: false,
+}).then(
+  (result) =>
+    import(
+      `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`
+    ),
 );
 const body = {
   hook: 'My editing mistake cost me hours.',
@@ -92,7 +107,6 @@ try {
     createExpandHookResponse({
       body,
       apiKeys: ['private-test-key'],
-      ip: crypto.randomUUID(),
       ...overrides,
     });
   globalThis.fetch = async () => {
@@ -132,19 +146,43 @@ try {
   globalThis.fetch = async () => new Response('{}', { status: 429 });
   const exhausted = await invoke();
   assert.equal(exhausted.status, 429);
+  assert.equal(exhausted.payload.code, 'busy');
   assert.match(exhausted.payload.error, /usage limit/);
+
+  // A key that was just rate-limited rests: no call is spent retrying it.
   calls = 0;
   globalThis.fetch = async () => {
     calls++;
     return success(JSON.stringify({ outline }));
   };
-  for (let i = 0; i < 20; i++)
-    assert.equal((await invoke({ ip: 'limited-client' })).status, 200);
-  assert.equal((await invoke({ ip: 'limited-client' })).status, 429);
-  assert.equal(calls, 20);
+  assert.equal((await invoke()).status, 429);
+  assert.equal(calls, 0, 'A resting key is not called again');
+  assert.equal(
+    (await invoke({ apiKeys: ['private-test-key', 'fresh-private-key'] }))
+      .status,
+    200,
+  );
+  assert.equal(calls, 1, 'Only the key that is not resting is called');
+  resetKeyCooldowns();
+  assert.equal((await invoke()).status, 200);
+
+  // Gemini's own retry hint is honoured, capped so the key is probed again.
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        error: {
+          message: 'quota',
+          details: [{ retryDelay: '7200s' }],
+        },
+      }),
+      { status: 429 },
+    );
+  assert.equal((await invoke({ apiKeys: ['hinted-private-key'] })).status, 429);
+  resetKeyCooldowns();
+
   assert.ok(
-    !logs.some((line) => /private|limited-client|editing mistake/.test(line)),
-    'Logs must not contain scripts, keys, or client IPs',
+    !logs.some((line) => /private|editing mistake/.test(line)),
+    'Logs must not contain scripts or keys',
   );
 } finally {
   globalThis.fetch = originalFetch;
@@ -270,7 +308,6 @@ try {
   const withOverlay = await createGenerateHooksResponse({
     body: generateBody,
     apiKeys: ['overlay-key'],
-    ip: crypto.randomUUID(),
   });
   assert.equal(withOverlay.status, 200);
   assert.equal(
@@ -286,7 +323,6 @@ try {
   const withoutOverlay = await createGenerateHooksResponse({
     body: generateBody,
     apiKeys: ['overlay-key'],
-    ip: crypto.randomUUID(),
   });
   assert.equal(
     withoutOverlay.status,
@@ -350,7 +386,6 @@ try {
   const streamed = await createGenerateHooksResponse({
     body: generateBody,
     apiKeys: ['stream-key'],
-    ip: crypto.randomUUID(),
     onEvent: (event) => events.push(event),
   });
   assert.equal(streamed.status, 200);
@@ -376,5 +411,5 @@ try {
 }
 
 console.log(
-  'Saved library, CSV, expansion validation, key rotation, rate limiting, privacy, speak time, share link, draft, first-frame and streaming tests passed.',
+  'Saved library, CSV, expansion validation, key rotation and cooldown, privacy, speak time, share link, draft, first-frame and streaming tests passed.',
 );
