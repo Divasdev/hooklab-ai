@@ -33,7 +33,7 @@ Vercel is the easiest way to deploy this application because it natively support
 1. Push your code to a GitHub repository.
 2. Go to [Vercel](https://vercel.com/) and click **Add New Project**.
 3. Import your repository.
-4. **Environment Variables**: Add `GEMINI_API_KEY` in the Environment Variables section.
+4. **Environment Variables**: Add `GEMINI_API_KEY` in the Environment Variables section. See `.env.example` for the optional limit and Pro settings.
 5. Vercel will automatically detect the Vite build settings (`npm run build`, `dist` output directory) and the Serverless Functions in the `/api` directory.
 6. Click **Deploy**.
 
@@ -53,6 +53,54 @@ If you prefer to decouple the frontend and backend, you must split the applicati
 1. You will need to create a dedicated Express `server.js` file that imports the handlers from `src/server/hookGeneration.ts` and `src/server/scriptExpansion.ts` and creates `/api/generate-hooks`, `/api/rewrite-hook`, and `/api/expand-hook` endpoints.
 2. Ensure you set the `GEMINI_API_KEY` securely in the dashboard of your chosen backend provider.
 3. Configure CORS to allow requests from your Netlify frontend URL.
+
+## Pages
+
+- `/` is the home page: what the product does, a sample result, pricing and FAQ.
+  Typing an idea there opens the app and runs it.
+- `/app` is the tool. `/app?mode=roast`, `?mode=compare` and `?lang=Hinglish`
+  preselect a mode or language.
+- `/privacy` and `/terms` are plain-language drafts. Have them reviewed before
+  you take payments.
+
+## Usage limits and API protection
+
+Every AI request passes through `src/server/limits.ts` before it reaches Gemini:
+
+- **Per visitor, per day (UTC):** 10 cuts, 20 rewrites and 10 script outlines on
+  the free plan; 100 / 200 / 100 with a Pro key. The numbers live in
+  `src/types/plans.ts` and the home page reads them from there.
+- **Per minute:** 8 requests for a free visitor, to stop scripts.
+- **Whole site, per day:** `DAILY_REQUEST_BUDGET` (default 1000). When it is
+  reached, visitors see a "try again later" message instead of your keys being
+  drained. Set it below your daily Gemini quota.
+- A request that fails is not charged to the visitor.
+- A Gemini key that returns a rate-limit error rests for 30 seconds to 10
+  minutes instead of being retried on every request.
+- The API only answers this site's own pages; other websites are refused.
+
+Without Upstash Redis these counters live in server memory, which Vercel resets
+whenever an instance restarts. For limits that hold, add the free Upstash Redis
+integration from the Vercel Marketplace (it sets `KV_REST_API_URL` and
+`KV_REST_API_TOKEN` for you) and redeploy. The same store opens the Pro
+waitlist; read it with `npm run waitlist`.
+
+## Selling Pro
+
+Pro needs no database or login. A Pro key is a signed string the server can
+verify with one secret.
+
+1. `npm run license -- --new-secret`, then add the printed `LICENSE_SECRET` to
+   `.env.local` and to the Vercel project.
+2. Create a payment link (Razorpay, Stripe, Gumroad or similar) and set
+   `VITE_PRO_CHECKOUT_URL` and `VITE_PRO_PRICE`. Until then the Pro plan shows a
+   waitlist (with Upstash) or "not open yet".
+3. When someone pays: `npm run license -- --days 31` and send them the key.
+   They paste it under **Plan & Pro key** in the app.
+4. To cancel a key early, add its customer id to `REVOKED_LICENSE_IDS`.
+
+Sending keys by hand is fine for the first customers. Automating it later means
+a payment webhook that calls `createLicenseKey` from `src/server/license.ts`.
 
 ## What creators get
 
@@ -78,6 +126,7 @@ are generated locally. The library stays in this browser; clearing site data
 removes it. Outlines are not saved.
 
 Run `npm run check` for lint, TypeScript, production build and regression tests.
+None of them call the AI model.
 See [the API reference](docs/API_REFERENCE.md) for current payloads and limits,
 and [the launch plan](docs/LAUNCH_PLAN.md) for browser testing, release checks,
 next product decisions and the first two weeks of marketing.

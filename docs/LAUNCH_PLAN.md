@@ -37,15 +37,16 @@ video. Traffic, generated-hook counts, and model scores alone do not show that.
 | Priority | Work                                               | Evidence needed                                            |
 | -------- | -------------------------------------------------- | ---------------------------------------------------------- |
 | Next     | Private feedback and usage measurement             | Define consent and events; never send scripts or hook text |
-| Next     | Durable server-side rate limits and spend controls | Choose a provider and monthly budget                       |
+| Done     | Server-side daily limits and request budget        | Add Upstash Redis in Vercel so the limits are durable      |
 | Next     | Output-quality evaluation set                      | Collect 30 permissioned ideas across languages and niches  |
 | Later    | Backup/import and cross-device library             | Users losing or switching browsers                         |
 | Later    | Dedicated platform search pages                    | Search demand and distinct examples/content                |
 | Later    | Daily practice challenges                          | Returning creators ask for learning/practice               |
-| Later    | Paid volume or team features                       | Repeat usage and willingness to pay                        |
+| Built    | Pro plan with signed keys (see README)             | Set a price and payment link once creators hit the limit   |
 
-Keep the existing zero-gating policy. Pricing, accounts, PWA installation,
-creator memory, and scheduling need separate product decisions. Do not claim
+Keep the existing zero-gating policy: no account is needed, only a daily
+allowance. The Pro price, accounts, creator memory, and scheduling need
+separate product decisions. Do not claim
 scores predict views, retention, or guaranteed viral outcomes.
 
 ## First 14 days of marketing
