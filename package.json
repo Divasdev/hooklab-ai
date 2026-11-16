@@ -12,6 +12,9 @@
     "test:features": "node scripts/features.test.mjs",
     "test:functions": "node scripts/functions.test.mjs",
     "test:share": "node --experimental-strip-types --no-warnings scripts/share.test.mjs",
+    "test:limits": "node scripts/limits.test.mjs",
+    "license": "node --experimental-strip-types --no-warnings scripts/license.mjs",
+    "waitlist": "node scripts/waitlist.mjs",
     "check": "node scripts/health-check.mjs",
     "format": "prettier --write ."
   },
