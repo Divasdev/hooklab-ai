@@ -61,8 +61,9 @@ export function ExampleChips({
         : generateExamples;
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-xs text-muted">Try:</span>
+    // One swipeable row on phones keeps the main button above the fold.
+    <div className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+      <span className="shrink-0 text-xs text-muted">Try:</span>
       {chips.map((chip) => (
         <button
           key={chip.label}
@@ -74,7 +75,7 @@ export function ExampleChips({
               onLoadScript(chip.script);
             }
           }}
-          className="min-h-11 rounded-full border border-white/10 px-3 text-xs text-secondary transition hover:border-amber/50 hover:text-amber active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
+          className="min-h-11 shrink-0 rounded-full border border-white/10 px-3 text-xs text-secondary transition hover:border-amber/50 hover:text-amber active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
         >
           {chip.label}
         </button>

@@ -37,7 +37,7 @@ export function BottomTabBar({
   return (
     <nav
       aria-label="Primary modes"
-      className="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-border bg-surface md:hidden"
+      className="pb-safe fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-surface md:hidden"
     >
       {modes.map((value) => {
         const isSelected = value === mode;

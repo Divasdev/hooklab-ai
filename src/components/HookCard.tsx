@@ -1,6 +1,7 @@
 import {
   Bookmark,
   Check,
+  ChevronDown,
   Clapperboard,
   Copy,
   FileText,
@@ -70,6 +71,9 @@ export function HookCard({
 }: HookCardProps) {
   const [contentVisible, setContentVisible] = useState(true);
   const [panel, setPanel] = useState<Panel>(null);
+  // On phones only the best pick opens with its reasoning; ten full cards
+  // make a very long scroll. Wider screens always show everything.
+  const [detailsOpen, setDetailsOpen] = useState(hook.best_pick);
   const previousTextRef = useRef(hook.text);
   const panelId = useId();
   const actions = useHookActions({
@@ -145,7 +149,31 @@ export function HookCard({
         <h2 className="break-words font-display text-xl font-semibold leading-[1.15] text-primary sm:text-2xl sm:leading-[1.1]">
           {hook.text}
         </h2>
-        <p className="mt-3 text-sm leading-6 text-secondary">{hook.why}</p>
+        <button
+          type="button"
+          aria-expanded={detailsOpen}
+          aria-controls={`${panelId}-details`}
+          onClick={() => setDetailsOpen((open) => !open)}
+          className="-mb-1 mt-1 inline-flex min-h-11 items-center gap-1 text-sm text-secondary transition-colors hover:text-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber sm:hidden"
+        >
+          {detailsOpen ? 'Hide details' : 'Why it works, first frame, scores'}
+          <ChevronDown
+            size={16}
+            aria-hidden="true"
+            className={`transition-transform duration-200 ${detailsOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+      </div>
+
+      <div
+        id={`${panelId}-details`}
+        className={`transition-opacity duration-200 ${detailsOpen ? '' : 'hidden sm:block'} ${
+          contentVisible && !isRewriting ? 'opacity-100' : 'opacity-45'
+        }`}
+      >
+        <p className="mt-2 text-sm leading-6 text-secondary sm:mt-3">
+          {hook.why}
+        </p>
         {hook.on_screen_text || hook.visual ? (
           <div className="mt-4 space-y-2 rounded-md border border-white/10 bg-bg/40 p-3 text-sm leading-5">
             <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">
@@ -173,13 +201,12 @@ export function HookCard({
             </dl>
           </div>
         ) : null}
+        <div className="mt-4">
+          <GradeBreakdown scores={hook.scores} showNote={false} />
+        </div>
       </div>
 
-      <div className="mt-4">
-        <GradeBreakdown scores={hook.scores} showNote={false} />
-      </div>
-
-      <div className="mt-auto pt-5">
+      <div className="mt-auto pt-3 sm:pt-5">
         <div className="flex items-center gap-2">
           <button
             type="button"
