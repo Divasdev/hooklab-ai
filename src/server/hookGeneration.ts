@@ -29,6 +29,7 @@ import {
   type RoastCritique,
   type Tone,
 } from '../types/hooks.js';
+import type { LimitCode } from '../types/plans.js';
 import {
   compareSchema,
   hooksSchema,
@@ -48,11 +49,6 @@ interface GeminiGenerateContentResponse {
   }>;
 }
 
-interface RateLimitBucket {
-  count: number;
-  resetAt: number;
-}
-
 /** Progress events for streaming clients; the final result is still returned. */
 export type GenerateStreamEvent =
   { type: 'hook'; hook: HookResult } | { type: 'reset' };
@@ -60,7 +56,6 @@ export type GenerateStreamEvent =
 export interface GenerateHooksHandlerOptions {
   apiKeys: string[];
   body: unknown;
-  ip?: string;
   model?: string;
   onEvent?: (event: GenerateStreamEvent) => void;
 }
@@ -68,13 +63,12 @@ export interface GenerateHooksHandlerOptions {
 export interface RewriteHookHandlerOptions {
   apiKeys: string[];
   body: unknown;
-  ip?: string;
   model?: string;
 }
 
 export interface HandlerResult<TPayload> {
   status: number;
-  payload: TPayload | { error: string };
+  payload: TPayload | { error: string; code?: LimitCode };
 }
 
 export const defaultGeminiModel = 'gemini-2.5-flash';
@@ -83,9 +77,6 @@ export const quotaExhaustedMessage =
 // A full reply takes ~10s; a stream silent for 8s has stalled and is retried.
 const geminiTimeoutMs = 25_000;
 const geminiStreamIdleMs = 8_000;
-const oneHourMs = 60 * 60 * 1000;
-const generateRateLimits = new Map<string, RateLimitBucket>();
-const rewriteRateLimits = new Map<string, RateLimitBucket>();
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -624,27 +615,6 @@ const validateRewriteBody = (
   };
 };
 
-const checkRateLimit = (
-  buckets: Map<string, RateLimitBucket>,
-  ip: string,
-  maxRequests: number,
-): boolean => {
-  const now = Date.now();
-  const bucket = buckets.get(ip);
-
-  if (!bucket || bucket.resetAt <= now) {
-    buckets.set(ip, { count: 1, resetAt: now + oneHourMs });
-    return true;
-  }
-
-  if (bucket.count >= maxRequests) {
-    return false;
-  }
-
-  bucket.count += 1;
-  return true;
-};
-
 const platformDirections: Record<Platform, string> = {
   'YouTube Shorts':
     'Fast-paced, curiosity-driven, 15-60 seconds. Hook must work without sound. First frame matters most.',
@@ -995,6 +965,8 @@ export class GeminiApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    /** How long Gemini asked us to wait, when it said so. */
+    public readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'GeminiApiError';
@@ -1025,7 +997,12 @@ const readGeminiError = async (response: Response): Promise<never> => {
     // ignore
   }
   console.error(`[HookLab] Gemini error status: ${response.status}`);
-  throw new GeminiApiError(response.status, errMsg);
+  const retryDelay = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(body);
+  throw new GeminiApiError(
+    response.status,
+    errMsg,
+    retryDelay ? Number(retryDelay[1]) * 1000 : undefined,
+  );
 };
 
 // Accumulates the text parts of a server-sent-event stream from Gemini.
@@ -1171,6 +1148,26 @@ export class AllKeysExhaustedError extends Error {
   }
 }
 
+/**
+ * A key that was just rate-limited is rested instead of being retried on every
+ * request, so a busy spell doesn't burn calls that are bound to fail.
+ */
+const keyCooldowns = new Map<string, { until: number; strikes: number }>();
+const cooldownStepsMs = [30_000, 120_000, 600_000];
+const maxCooldownMs = cooldownStepsMs[cooldownStepsMs.length - 1];
+
+export const resetKeyCooldowns = (): void => keyCooldowns.clear();
+
+const restKey = (key: string, retryAfterMs: number | undefined): void => {
+  const strikes = (keyCooldowns.get(key)?.strikes ?? 0) + 1;
+  const step = cooldownStepsMs[Math.min(strikes, cooldownStepsMs.length) - 1];
+  keyCooldowns.set(key, {
+    strikes,
+    until:
+      Date.now() + Math.min(Math.max(step, retryAfterMs ?? 0), maxCooldownMs),
+  });
+};
+
 export const callGeminiWithRotation = async (
   apiKeys: string[],
   model: string,
@@ -1178,17 +1175,23 @@ export const callGeminiWithRotation = async (
   userPrompt: string,
   options: GeminiCallOptions = {},
 ): Promise<string | null> => {
-  let lastError: GeminiApiError | null = null;
+  const now = Date.now();
+  const readyKeys = apiKeys.filter(
+    (key) => (keyCooldowns.get(key)?.until ?? 0) <= now,
+  );
 
   console.info(
-    `[HookLab] Starting Gemini call. Keys available: ${apiKeys.length}`,
+    `[HookLab] Starting Gemini call. Keys ready: ${readyKeys.length}/${apiKeys.length}. Model: ${model}`,
   );
-  console.info(`[HookLab] Model: ${model}`);
 
-  for (let i = 0; i < apiKeys.length; i += 1) {
-    const key = apiKeys[i];
+  if (apiKeys.length > 0 && readyKeys.length === 0) {
+    console.warn('[HookLab] Every key is resting after a rate limit.');
+    throw new AllKeysExhaustedError();
+  }
+
+  for (let i = 0; i < readyKeys.length; i += 1) {
+    const key = readyKeys[i];
     const start = Date.now();
-    console.info(`[HookLab] Trying key ${i + 1}/${apiKeys.length}`);
 
     try {
       const text = await callGemini(
@@ -1198,15 +1201,15 @@ export const callGeminiWithRotation = async (
         userPrompt,
         options,
       );
+      keyCooldowns.delete(key);
       console.info(
-        `[HookLab] Key ${i + 1} succeeded in ${Date.now() - start}ms`,
+        `[HookLab] Key ${i + 1}/${readyKeys.length} succeeded in ${Date.now() - start}ms`,
       );
       return text;
     } catch (err) {
       if (err instanceof GeminiApiError && err.status === 429) {
-        lastError = err;
-        console.warn(`[HookLab] 429 on key ${i + 1}. Rotating...`);
-        // Key exhausted, try the next one
+        restKey(key, err.retryAfterMs);
+        console.warn(`[HookLab] 429 on key ${i + 1}. Resting it and rotating.`);
         continue;
       }
       if (err instanceof GeminiApiError) {
@@ -1221,11 +1224,8 @@ export const callGeminiWithRotation = async (
     }
   }
 
-  // All keys returned 429
-  if (lastError) {
-    console.error(
-      `[HookLab] ALL ${apiKeys.length} keys exhausted. Returning friendly error.`,
-    );
+  if (readyKeys.length > 0) {
+    console.error('[HookLab] All ready keys were rate-limited.');
     throw new AllKeysExhaustedError();
   }
 
@@ -1236,7 +1236,6 @@ export const callGeminiWithRotation = async (
 export const createGenerateHooksResponse = async ({
   apiKeys,
   body,
-  ip = 'unknown',
   model = defaultGeminiModel,
   onEvent,
 }: GenerateHooksHandlerOptions): Promise<
@@ -1252,14 +1251,6 @@ export const createGenerateHooksResponse = async ({
   console.info(
     `[HookLab] Generate request accepted. mode=${request.mode}, platform=${request.platform}`,
   );
-
-  if (!checkRateLimit(generateRateLimits, ip, 10)) {
-    console.warn('[HookLab] Generate rate limit exceeded.');
-    return {
-      status: 429,
-      payload: { error: 'Too many requests. Try again in a bit.' },
-    };
-  }
 
   if (apiKeys.length === 0) {
     console.error('[HookLab] Generate failed before Gemini call: no API keys.');
@@ -1319,6 +1310,7 @@ export const createGenerateHooksResponse = async ({
               status: 429,
               payload: {
                 error: quotaExhaustedMessage,
+                code: 'busy',
               },
             };
           }
@@ -1367,6 +1359,7 @@ export const createGenerateHooksResponse = async ({
               status: 429,
               payload: {
                 error: quotaExhaustedMessage,
+                code: 'busy',
               },
             };
           }
@@ -1410,6 +1403,7 @@ export const createGenerateHooksResponse = async ({
               status: 429,
               payload: {
                 error: quotaExhaustedMessage,
+                code: 'busy',
               },
             };
           }
@@ -1458,7 +1452,6 @@ export const createGenerateHooksResponse = async ({
 export const createRewriteHookResponse = async ({
   apiKeys,
   body,
-  ip = 'unknown',
   model = defaultGeminiModel,
 }: RewriteHookHandlerOptions): Promise<HandlerResult<RewriteHookResponse>> => {
   const request = validateRewriteBody(body);
@@ -1471,14 +1464,6 @@ export const createRewriteHookResponse = async ({
   console.info(
     `[HookLab] Rewrite request accepted. direction=${request.direction}`,
   );
-
-  if (!checkRateLimit(rewriteRateLimits, ip, 20)) {
-    console.warn('[HookLab] Rewrite rate limit exceeded.');
-    return {
-      status: 429,
-      payload: { error: 'Too many requests. Try again in a bit.' },
-    };
-  }
 
   if (apiKeys.length === 0) {
     console.error('[HookLab] Rewrite failed before Gemini call: no API keys.');
@@ -1513,6 +1498,7 @@ export const createRewriteHookResponse = async ({
         status: 429,
         payload: {
           error: quotaExhaustedMessage,
+          code: 'busy',
         },
       };
     }

@@ -18,20 +18,11 @@ import {
   type HandlerResult,
 } from './hookGeneration.js';
 
-interface RateLimitBucket {
-  count: number;
-  resetAt: number;
-}
-
 export interface ExpandHookHandlerOptions {
   apiKeys: string[];
   body: unknown;
-  ip?: string;
   model?: string;
 }
-
-const oneHourMs = 60 * 60 * 1000;
-const expandRateLimits = new Map<string, RateLimitBucket>();
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -44,27 +35,6 @@ const isTone = (value: unknown): value is Tone =>
 
 const isAudience = (value: unknown): value is Audience =>
   typeof value === 'string' && audiences.includes(value as Audience);
-
-const checkRateLimit = (
-  buckets: Map<string, RateLimitBucket>,
-  ip: string,
-  maxRequests: number,
-): boolean => {
-  const now = Date.now();
-  const bucket = buckets.get(ip);
-
-  if (!bucket || bucket.resetAt <= now) {
-    buckets.set(ip, { count: 1, resetAt: now + oneHourMs });
-    return true;
-  }
-
-  if (bucket.count >= maxRequests) {
-    return false;
-  }
-
-  bucket.count += 1;
-  return true;
-};
 
 const validateExpandBody = (
   body: unknown,
@@ -236,7 +206,6 @@ Outline the rest of the video after the chosen hook. Keep the outline under 60 s
 export const createExpandHookResponse = async ({
   apiKeys,
   body,
-  ip = 'unknown',
   model = defaultGeminiModel,
 }: ExpandHookHandlerOptions): Promise<HandlerResult<ExpandHookResponse>> => {
   const request = validateExpandBody(body);
@@ -247,14 +216,6 @@ export const createExpandHookResponse = async ({
   }
 
   console.info('[HookLab] Expand request accepted.');
-
-  if (!checkRateLimit(expandRateLimits, ip, 20)) {
-    console.warn('[HookLab] Expand rate limit exceeded.');
-    return {
-      status: 429,
-      payload: { error: 'Too many requests. Try again in a bit.' },
-    };
-  }
 
   if (apiKeys.length === 0) {
     console.error('[HookLab] Expand failed before Gemini call: no API keys.');
@@ -289,6 +250,7 @@ export const createExpandHookResponse = async ({
         status: 429,
         payload: {
           error: quotaExhaustedMessage,
+          code: 'busy',
         },
       };
     }
