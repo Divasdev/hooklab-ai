@@ -29,7 +29,7 @@ export const buildSharePageHtml = (
   hook: SharedHook,
   origin: string,
 ): string => {
-  const appUrl = `${origin}/?${shareQuery(hook)}`;
+  const appUrl = `${origin}/app?${shareQuery(hook)}`;
   const imageUrl = `${origin}/api/og?${shareQuery(hook)}`;
   const title = escapeHtml(shorten(hook.text, 90));
   const description = escapeHtml(

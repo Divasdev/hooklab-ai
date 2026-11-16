@@ -17,7 +17,7 @@ export const buildShareUrl = (hook: SharedHook, origin: string): string => {
     p: hook.platform,
   });
 
-  // /s serves link-preview tags for crawlers, then opens the app at /?h=…
+  // /s serves link-preview tags for crawlers, then opens the app at /app?h=…
   return `${origin}/s?${params.toString()}`;
 };
 
