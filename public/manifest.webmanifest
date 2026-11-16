@@ -2,7 +2,7 @@
   "name": "HookLab.AI",
   "short_name": "HookLab",
   "description": "Turn your video idea into scroll-stopping opening lines for Shorts, Reels and TikTok.",
-  "start_url": "/",
+  "start_url": "/app",
   "scope": "/",
   "display": "standalone",
   "background_color": "#08090B",

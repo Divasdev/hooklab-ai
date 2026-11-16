@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <script>
       (() => {
         try {
@@ -30,6 +30,12 @@
       content="hook generator, youtube shorts hooks, instagram reels hooks, tiktok hooks, hinglish hooks, hindi video hooks, video script opening line, content creator tools"
     />
     <link rel="canonical" href="https://hooklab-ai.vercel.app/" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap"
+    />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -65,9 +71,28 @@
       property="twitter:image"
       content="https://hooklab-ai.vercel.app/og-image.png"
     />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "HookLab.AI",
+        "url": "https://hooklab-ai.vercel.app/",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Web",
+        "inLanguage": ["en", "hi"],
+        "description": "Paste your video idea and get 10 opening lines for YouTube Shorts, Instagram Reels and TikTok in English, Hinglish or Hindi, with on-screen text, a first-shot idea and a speaking-time check.",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <p style="padding: 24px; font-family: system-ui, sans-serif; color: #e8eaed">
+        HookLab.AI turns a video idea into 10 opening lines for Shorts, Reels
+        and TikTok. It needs JavaScript to run.
+      </p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
