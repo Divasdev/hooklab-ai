@@ -59,8 +59,57 @@ try {
     page.on('pageerror', (error) => errors.push(error.message));
     let expansionBody;
     let failExpansion = false;
+    let generateCalls = 0;
+    let limitReached = false;
+    const validKey = 'HL1-creator01-20991231-0123456789abcdef01234567';
+    const resetAt = Date.now() + 5 * 60 * 60 * 1000;
+    const accountStatus = (pro) => ({
+      plan: pro ? 'pro' : 'free',
+      usage: {
+        generate: { used: pro ? 0 : generateCalls, limit: pro ? 100 : 10 },
+        rewrite: { used: 0, limit: pro ? 200 : 20 },
+        expand: { used: 0, limit: pro ? 100 : 10 },
+      },
+      resetAt,
+      waitlistOpen: true,
+      ...(pro ? { licenseExpiresAt: resetAt + 30 * 86_400_000 } : {}),
+    });
+    // The account route never reaches the AI model; it is mocked so the test
+    // does not depend on what the local server has counted.
+    await page.route('**/api/account', async (route) => {
+      if (route.request().method() === 'POST') {
+        await route.fulfill({ json: { ok: true } });
+        return;
+      }
+      const key = route.request().headers()['x-hooklab-license'];
+      await route.fulfill({
+        json:
+          key && key !== validKey
+            ? { ...accountStatus(false), licenseError: "That key isn't valid." }
+            : accountStatus(Boolean(key)),
+      });
+    });
     await page.route('**/api/generate-hooks', async (route) => {
       const request = route.request().postDataJSON();
+      const pro = route.request().headers()['x-hooklab-license'] === validKey;
+      if (limitReached && !pro) {
+        await route.fulfill({
+          status: 429,
+          json: {
+            error: 'Daily limit reached.',
+            code: 'daily_limit',
+            usage: {
+              action: 'generate',
+              plan: 'free',
+              used: 10,
+              limit: 10,
+              resetAt,
+            },
+          },
+        });
+        return;
+      }
+      generateCalls += 1;
       const payload =
         request.mode === 'compare'
           ? {
@@ -102,30 +151,108 @@ try {
                   }
                 : {}),
             };
-      await route.fulfill({ json: payload });
+      await route.fulfill({
+        json: payload,
+        headers: {
+          'X-HookLab-Usage': JSON.stringify({
+            action: 'generate',
+            plan: pro ? 'pro' : 'free',
+            used: generateCalls,
+            limit: pro ? 100 : 10,
+            resetAt,
+          }),
+        },
+      });
     });
     await page.route('**/api/expand-hook', async (route) => {
       expansionBody = route.request().postDataJSON();
       await new Promise((resolve) => setTimeout(resolve, 250));
       await route.fulfill(
         failExpansion
-          ? { status: 429, json: { error: 'Rate limited' } }
+          ? { status: 429, json: { error: 'Busy', code: 'busy' } }
           : { json: outline(expansionBody.hook) },
       );
     });
+    const cards = page
+      .locator('article')
+      .filter({
+        has: page.getByRole('button', { name: 'More actions' }),
+      });
+    const noOverflow = async (label) =>
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth,
+        ),
+        false,
+        `No horizontal overflow on ${label} at ${width}`,
+      );
+
+    // Home page: an idea typed in the hero opens the app and runs once.
     await page.goto(baseURL);
+    await page.getByRole('heading', { level: 1, name: /lose them at/ }).waitFor();
+    await noOverflow('home');
+    await page.screenshot({ path: join(output, `home-${width}.png`) });
+    await page.getByRole('textbox', { name: 'Get an email when Pro opens' }).fill('creator@example.com');
+    await page.getByRole('button', { name: 'Notify me' }).click();
+    await page.getByText(/You're on the list/).waitFor();
+    const idea = page.getByRole('textbox', {
+      name: 'Your video idea or script',
+    });
+    await idea.fill('Too short');
+    await page.getByRole('button', { name: 'Cut 10 hooks', exact: true }).click();
+    await page.getByText(/at least 20 characters/).waitFor();
+    await idea.fill(
+      'I spent a month improving my editing workflow and saved hours.',
+    );
+    await page.getByRole('button', { name: 'Cut 10 hooks', exact: true }).click();
+    await page.waitForURL(/\/app$/);
+    await cards.first().waitFor();
+    assert.equal(generateCalls, 1, 'The idea from the home page runs once');
+    await page.getByText('9 of 10 free cuts left today').waitFor();
+
+    // Daily limit: results stay, the button locks, and a Pro key unlocks it.
+    limitReached = true;
+    await page
+      .getByRole('button', { name: 'Cut 10 Hooks', exact: true })
+      .click();
+    await page.getByText("That's today's 10 free cuts.").waitFor();
+    assert.equal(await cards.count(), 10, 'Hitting the limit keeps the hooks');
+    assert.equal(
+      await page
+        .getByRole('button', { name: 'Cut 10 Hooks', exact: true })
+        .isDisabled(),
+      true,
+    );
+    await page.getByRole('button', { name: 'See Pro limits' }).click();
+    const plan = page.getByRole('dialog', { name: 'Your plan' });
+    await plan.waitFor();
+    await page.screenshot({ path: join(output, `plan-${width}.png`) });
+    await plan.getByRole('textbox', { name: 'Have a Pro key?' }).fill('HL1-wrong');
+    await plan.getByRole('button', { name: 'Activate' }).click();
+    await plan.getByText("That key isn't valid.").waitFor();
+    await plan.getByRole('textbox', { name: 'Have a Pro key?' }).fill(validKey);
+    await plan.getByRole('button', { name: 'Activate' }).click();
+    await page.getByRole('dialog', { name: 'HookLab Pro' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByText('100 of 100 Pro cuts left today').waitFor();
+    await page.evaluate(() => localStorage.removeItem('hooklab_license_key'));
+    limitReached = false;
+    generateCalls = 0;
+
+    // A shared hook that still points at the old address opens in the app.
+    await page.goto(`${baseURL}/?h=A%20shared%20hook&f=BOLD%20CLAIM&p=TikTok`);
+    await page.waitForURL(/\/app$/);
+    await page.getByText('Someone shared a hook with you').waitFor();
+
+    await page.goto(`${baseURL}/app`);
     await page
       .getByRole('textbox', { name: 'Your script' })
       .fill('I spent a month improving my editing workflow and saved hours.');
     await page
       .getByRole('button', { name: 'Cut 10 Hooks', exact: true })
       .click();
-    const cards = page
-      .locator('article')
-      .filter({
-        has: page.getByRole('button', { name: 'More actions' }),
-      });
     await cards.first().waitFor();
+    await noOverflow('app');
     const first = cards.first();
     assert.equal(
       await first.evaluate((element) => getComputedStyle(element).opacity),
@@ -164,7 +291,7 @@ try {
     await page.keyboard.press('Escape');
     failExpansion = true;
     await first.getByRole('button', { name: /Turn into script outline/ }).click();
-    await first.getByText(/hit the rate limit/).waitFor();
+    await first.getByText(/at its AI limit right now/).waitFor();
     failExpansion = false;
     await page.getByRole('button', { name: /Open saved hooks/ }).click();
     const library = page.getByRole('dialog', { name: /Saved Hooks/ });
@@ -224,7 +351,7 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
     console.log(
-      `Passed saved hooks, copy, PNG, CSV, filters, compare, roast, outline and persistence at ${width}px.`,
+      `Passed home page, daily limit, Pro key, shared link, saved hooks, copy, PNG, CSV, filters, compare, roast, outline and persistence at ${width}px.`,
     );
   }
   const context = await browser.newContext();
