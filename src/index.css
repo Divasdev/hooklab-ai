@@ -1,20 +1,30 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --bg: #08090B;
-  --surface: #111318;
-  --surface-elevated: #171A21;
-  --border: #2A2F38;
-  --text-primary: #E8EAED;
-  --text-secondary: #A5ADB8;
-  --text-muted: #7B8494;
-  --accent-amber: #D99A2B;
-  --accent-cyan: #3FBCCB;
-  --accent-error: #EF6B6B;
+  /* Colours are stored as RGB channels so Tailwind opacity classes such as
+     border-amber/40 work; the named variables below are built from them. */
+  --bg-rgb: 8 9 11;
+  --surface-rgb: 17 19 24;
+  --surface-elevated-rgb: 23 26 33;
+  --border-rgb: 42 47 56;
+  --text-primary-rgb: 232 234 237;
+  --text-secondary-rgb: 165 173 184;
+  --text-muted-rgb: 123 132 148;
+  --accent-amber-rgb: 217 154 43;
+  --accent-cyan-rgb: 63 188 203;
+  --accent-error-rgb: 239 107 107;
+  --bg: rgb(var(--bg-rgb));
+  --surface: rgb(var(--surface-rgb));
+  --surface-elevated: rgb(var(--surface-elevated-rgb));
+  --border: rgb(var(--border-rgb));
+  --text-primary: rgb(var(--text-primary-rgb));
+  --text-secondary: rgb(var(--text-secondary-rgb));
+  --text-muted: rgb(var(--text-muted-rgb));
+  --accent-amber: rgb(var(--accent-amber-rgb));
+  --accent-cyan: rgb(var(--accent-cyan-rgb));
+  --accent-error: rgb(var(--accent-error-rgb));
   --shadow-panel: 0 18px 54px rgba(0, 0, 0, 0.3);
   --shadow-cyan: 0 0 16px rgba(63, 188, 203, 0.12);
   --shadow-amber: 0 0 16px rgba(217, 154, 43, 0.12);
@@ -32,10 +42,10 @@
 }
 
 [data-theme="night"] {
-  --bg: #050506;
-  --surface: #0C0D10;
-  --surface-elevated: #111318;
-  --text-primary: #C9CBD1;
+  --bg-rgb: 5 5 6;
+  --surface-rgb: 12 13 16;
+  --surface-elevated-rgb: 17 19 24;
+  --text-primary-rgb: 201 203 209;
   --shadow-panel: 0 18px 54px rgba(0, 0, 0, 0.18);
   --shadow-cyan: 0 0 14px rgba(63, 188, 203, 0.06);
   --shadow-amber: 0 0 14px rgba(217, 154, 43, 0.06);
@@ -56,6 +66,73 @@
 html {
   min-width: 320px;
   background: var(--bg);
+  scroll-padding-top: 5rem;
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+::selection {
+  background: rgba(63, 188, 203, 0.28);
+}
+
+/* On amber surfaces the cyan selection disappears; use ink instead. */
+.on-amber ::selection {
+  background: rgba(8, 9, 11, 0.85);
+  color: var(--accent-amber);
+}
+
+/* iOS zooms the page when a focused field is under 16px. */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.text-pretty {
+  text-wrap: pretty;
+}
+
+/* Room for the phone's home indicator under fixed bars. */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* One-second ticks on the home page's five-second strip. */
+.strip-ticks {
+  background-image: linear-gradient(
+    90deg,
+    var(--border) 1px,
+    transparent 1px
+  );
+  background-size: 20% 100%;
+}
+
+summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
 }
 
 body {

@@ -4,17 +4,19 @@ const config: Config = {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      // Channel variables plus <alpha-value> let opacity modifiers work
+      // (bg-amber/10, border-cyan/40) while the theme can still be swapped.
       colors: {
-        bg: 'var(--bg)',
-        surface: 'var(--surface)',
-        'surface-elevated': 'var(--surface-elevated)',
-        amber: 'var(--accent-amber)',
-        cyan: 'var(--accent-cyan)',
-        primary: 'var(--text-primary)',
-        secondary: 'var(--text-secondary)',
-        red: 'var(--accent-error)',
-        muted: 'var(--text-muted)',
-        border: 'var(--border)',
+        bg: 'rgb(var(--bg-rgb) / <alpha-value>)',
+        surface: 'rgb(var(--surface-rgb) / <alpha-value>)',
+        'surface-elevated': 'rgb(var(--surface-elevated-rgb) / <alpha-value>)',
+        amber: 'rgb(var(--accent-amber-rgb) / <alpha-value>)',
+        cyan: 'rgb(var(--accent-cyan-rgb) / <alpha-value>)',
+        primary: 'rgb(var(--text-primary-rgb) / <alpha-value>)',
+        secondary: 'rgb(var(--text-secondary-rgb) / <alpha-value>)',
+        red: 'rgb(var(--accent-error-rgb) / <alpha-value>)',
+        muted: 'rgb(var(--text-muted-rgb) / <alpha-value>)',
+        border: 'rgb(var(--border-rgb) / <alpha-value>)',
       },
       fontFamily: {
         display: ['Space Grotesk', 'Inter', 'system-ui', 'sans-serif'],
