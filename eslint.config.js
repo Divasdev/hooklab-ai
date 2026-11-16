@@ -9,6 +9,7 @@ export default tseslint.config(
     ignores: [
       'dist',
       'node_modules',
+      'video',
       'eslint.config.js',
       'postcss.config.js',
       'scripts/*.mjs',
