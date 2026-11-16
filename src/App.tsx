@@ -8,6 +8,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { BackToTop } from './components/BackToTop';
 import { BottomTabBar } from './components/BottomTabBar';
@@ -25,14 +26,18 @@ import { ScriptInput } from './components/ScriptInput';
 import { ScriptOutline } from './components/ScriptOutline';
 import { SkeletonCard } from './components/SkeletonCard';
 import { TemplateSheet } from './components/TemplateSheet';
-import { WordSwap } from './components/WordSwap';
+import { PlanSheet } from './components/PlanSheet';
+import { UsageMeter } from './components/UsageMeter';
 import { type ScriptTemplate } from './data/templates';
+import { useAccount } from './hooks/useAccount';
 import { useHistory } from './hooks/useHistory';
+import { usePageMeta } from './hooks/usePageMeta';
 import { useSavedHooks } from './hooks/useSavedHooks';
 import { SavedHooksDrawer } from './components/SavedHooksDrawer';
 import { PreviewHookCard } from './components/PreviewHookCard';
 import { SayItPractice } from './components/SayItPractice';
 import { SharedHookCard } from './components/SharedHookCard';
+import { remaining } from './utils/account';
 import { trackEvent } from './utils/analytics';
 import { readDraft, writeDraft } from './utils/draft';
 import { parseSharedHook, type SharedHook } from './utils/shareLink';
@@ -42,6 +47,7 @@ import {
   HookLabApiError,
   rewriteHook,
 } from './services/hooksApi';
+import { languages, modes } from './types/hooks';
 import type {
   Audience,
   GenerateHooksRequest,
@@ -62,18 +68,35 @@ import type {
 const skeletonItems = Array.from({ length: 10 }, (_, index) => index);
 type ThemePreference = 'default' | 'night';
 
+// Links from the home page can preselect a mode or language, or ask for the
+// saved idea to be run straight away (?run=1).
+const readEntryParams = () => {
+  const params = new URLSearchParams(window.location.search);
+  const mode = params.get('mode');
+  const language = params.get('lang');
+
+  return {
+    mode: modes.find((value) => value === mode),
+    language: languages.find((value) => value === language),
+    run: params.get('run') === '1',
+  };
+};
+
 function App() {
   const [initialDraft] = useState(readDraft);
+  const [entry] = useState(readEntryParams);
   const [script, setScript] = useState(initialDraft.script);
   const [platform, setPlatform] = useState<Platform>(initialDraft.platform);
   const [tone, setTone] = useState<Tone>(initialDraft.tone);
   const [audience, setAudience] = useState<Audience>(initialDraft.audience);
   const [intensity, setIntensity] = useState<Intensity>(initialDraft.intensity);
-  const [language, setLanguage] = useState<HookLanguage>(initialDraft.language);
+  const [language, setLanguage] = useState<HookLanguage>(
+    entry.language ?? initialDraft.language,
+  );
   const [hookWindow, setHookWindow] = useState<HookWindow>(
     initialDraft.hookWindow,
   );
-  const [mode, setMode] = useState<Mode>(initialDraft.mode);
+  const [mode, setMode] = useState<Mode>(entry.mode ?? initialDraft.mode);
   const [hookB, setHookB] = useState(initialDraft.hookB);
   const [niche, setNiche] = useState(initialDraft.niche);
   const [sharedHook, setSharedHook] = useState<SharedHook | null>(() =>
@@ -119,6 +142,17 @@ function App() {
   const closePractice = useCallback(() => setPracticeHook(null), []);
   const { entries, saveEntry, deleteEntry, clearEntries } = useHistory();
   const library = useSavedHooks();
+  const account = useAccount();
+  const [isPlanOpen, setIsPlanOpen] = useState(false);
+  const openPlan = useCallback(() => {
+    trackEvent('pro_interest', { source: 'app' });
+    setIsPlanOpen(true);
+  }, []);
+  const closePlan = useCallback(() => setIsPlanOpen(false), []);
+  const cutsLeft = remaining(account.status, 'generate');
+  const autoRunStarted = useRef(false);
+
+  usePageMeta('HookLab.AI – Cut 10 hooks for your next video', '/app');
   const resultPlatform = currentRequest?.platform ?? platform;
   const resultHookA = currentRequest?.script ?? script;
   const resultHookB = currentRequest?.hookB ?? hookB;
@@ -127,7 +161,7 @@ function App() {
   const minLength = mode === 'roast' ? 5 : 20;
 
   const canSubmit = useMemo(() => {
-    if (isLoading) return false;
+    if (isLoading || cutsLeft === 0) return false;
 
     const isHookAValid =
       script.trim().length >= minLength && script.trim().length <= 3000;
@@ -137,7 +171,7 @@ function App() {
       return isHookAValid && isHookBValid;
     }
     return isHookAValid;
-  }, [script, hookB, isLoading, minLength, mode]);
+  }, [script, hookB, isLoading, minLength, mode, cutsLeft]);
 
   const sortedHooks = useMemo(
     () =>
@@ -233,10 +267,13 @@ function App() {
   ]);
 
   useEffect(() => {
-    // Keep the address bar clean so a refresh doesn't reopen the shared hook.
+    // Keep the address bar clean so a refresh doesn't reopen the shared hook
+    // or repeat a run that was asked for from the home page.
     if (parseSharedHook(window.location.search)) {
       trackEvent('shared_link_opened');
-      window.history.replaceState(null, '', '/');
+    }
+    if (window.location.search) {
+      window.history.replaceState(window.history.state, '', '/app');
     }
   }, []);
 
@@ -264,6 +301,10 @@ function App() {
 
   const handleError = (caughtError: unknown): void => {
     if (caughtError instanceof HookLabApiError) {
+      if (caughtError.code === 'daily_limit') {
+        trackEvent('limit_reached');
+      }
+
       if (caughtError.status === 400) {
         setInputError(caughtError.message);
         return;
@@ -288,8 +329,15 @@ function App() {
   const cutHooks = async (): Promise<void> => {
     const request = buildRequest();
 
+    if (isLoading) return;
+
     if (!canSubmit) {
-      setInputError(`Script must be between ${minLength} and 3000 characters.`);
+      // Out of cuts for today: the notice under the button already says so.
+      if (cutsLeft !== 0) {
+        setInputError(
+          `Script must be between ${minLength} and 3000 characters.`,
+        );
+      }
       return;
     }
 
@@ -339,16 +387,34 @@ function App() {
         trackGenerated(request);
       }
     } catch (caughtError) {
-      setHooks([]);
-      setRoast(null);
-      setCompareResult(null);
-      setRoastOriginalHook('');
-      handleError(caughtError);
+      const outOfCuts =
+        caughtError instanceof HookLabApiError &&
+        caughtError.code === 'daily_limit';
+
+      // Hitting the limit leaves the hooks already on screen untouched.
+      if (outOfCuts) {
+        trackEvent('limit_reached');
+      } else {
+        setHooks([]);
+        setRoast(null);
+        setCompareResult(null);
+        setRoastOriginalHook('');
+        handleError(caughtError);
+      }
     } finally {
       setIsLoading(false);
       setPreviewHooks([]);
     }
   };
+
+  // Arriving from the home page with an idea: run it once, without a second tap.
+  const cutHooksRef = useRef(cutHooks);
+  cutHooksRef.current = cutHooks;
+  useEffect(() => {
+    if (!entry.run || autoRunStarted.current) return;
+    autoRunStarted.current = true;
+    void cutHooksRef.current();
+  }, [entry.run]);
 
   const rewriteCard = async (
     hook: HookResult,
@@ -542,12 +608,17 @@ function App() {
 
   return (
     <main className="min-h-screen bg-bg text-primary">
-      <div className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col px-4 pb-[88px] pt-4 sm:px-6 md:pb-8 md:pt-5 lg:px-8">
-        <header className="border-b border-border pb-5 md:pb-6">
+      <div className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col px-4 pb-[calc(88px+env(safe-area-inset-bottom,0px))] pt-3 sm:px-6 md:pb-8 md:pt-4 lg:px-8">
+        <header className="border-b border-border pb-3 md:pb-4">
+          <h1 className="sr-only">HookLab.AI hook generator</h1>
           <div className="flex items-center justify-between gap-3">
-            <p className="font-mono text-xs uppercase tracking-[0.22em] text-amber">
+            <Link
+              to="/"
+              aria-label="HookLab.AI home"
+              className="-my-2 inline-flex min-h-11 items-center font-mono text-xs font-medium uppercase tracking-[0.22em] text-amber focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
+            >
               HookLab.AI
-            </p>
+            </Link>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -589,21 +660,9 @@ function App() {
               </button>
             </div>
           </div>
-          <h1 className="mt-5 max-w-3xl font-display text-[clamp(2rem,5vw,3.25rem)] font-semibold leading-[1] tracking-normal md:mt-6">
-            Cut the first few{' '}
-            <WordSwap
-              words={['seconds', 'hooks', 'frames', 'beats']}
-              className="text-amber"
-            />{' '}
-            before the edit.
-          </h1>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-secondary md:text-base">
-            Turn your video idea into scroll-stopping opening lines for Shorts,
-            Reels and TikTok.
-          </p>
         </header>
 
-        <section className="grid flex-1 gap-8 py-6 xl:grid-cols-[minmax(380px,0.8fr)_minmax(0,1.2fr)] xl:gap-10">
+        <section className="grid flex-1 gap-8 py-5 md:py-6 xl:grid-cols-[minmax(380px,0.8fr)_minmax(0,1.2fr)] xl:gap-10">
           <div className="min-w-0 xl:sticky xl:top-6 xl:self-start">
             <form
               className="space-y-5"
@@ -670,7 +729,7 @@ function App() {
                   <button
                     type="button"
                     onClick={() => setIsTemplateSheetOpen(true)}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-amber/40 px-3 text-xs text-amber transition hover:border-amber hover:bg-amber/10 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
+                    className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-amber/40 px-3 text-xs text-amber transition hover:border-amber hover:bg-amber/10 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
                   >
                     <Wand2 size={14} aria-hidden="true" />
                     Browse templates
@@ -726,11 +785,10 @@ function App() {
                     </>
                   )}
                 </button>
-                <p className="text-center text-xs text-muted">
-                  <span className="hidden md:inline">
-                    Ctrl/⌘ + Enter to run ·{' '}
-                  </span>
-                  Unfinished drafts are saved in this browser
+                <UsageMeter status={account.status} onOpenPlan={openPlan} />
+                <p className="hidden text-center text-xs text-muted md:block">
+                  Ctrl/⌘ + Enter to run · Unfinished drafts are saved in this
+                  browser
                 </p>
               </div>
             </form>
@@ -963,6 +1021,8 @@ function App() {
           });
         }}
       />
+
+      <PlanSheet isOpen={isPlanOpen} onClose={closePlan} />
 
       <SayItPractice
         hook={practiceHook}
