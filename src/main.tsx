@@ -2,6 +2,7 @@ import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Analytics } from '@vercel/analytics/react';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 
 import { PageFallback, ScrollToTop } from './components/RouteHelpers';
 import Landing from './pages/Landing';
@@ -25,6 +26,7 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
         </Routes>
       </Suspense>
       <Analytics />
+      <SpeedInsights />
     </BrowserRouter>
   </React.StrictMode>,
 );
