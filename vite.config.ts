@@ -79,12 +79,12 @@ const localApiPlugin = (envApiKeys: string[], geminiModel: string): Plugin => ({
 
       const action = meteredRoutes[path];
       await withQuota(action, request, response, async (reserveAttempt) => {
-      const options = {
-        reserveAttempt,
-        apiKeys: envApiKeys.length > 0 ? envApiKeys : getApiKeys(),
-        body,
-        model: geminiModel,
-      };
+        const options = {
+          reserveAttempt,
+          apiKeys: envApiKeys.length > 0 ? envApiKeys : getApiKeys(),
+          body,
+          model: geminiModel,
+        };
 
         if (action === 'generate' && wantsHookStream(request.headers.accept)) {
           return streamGenerateHooks(response, options);
