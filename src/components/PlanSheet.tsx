@@ -118,14 +118,15 @@ export function PlanSheet({ isOpen, onClose }: PlanSheetProps) {
                 const limit =
                   status?.usage[action]?.limit ??
                   planLimits[isPro ? 'pro' : 'free'][action];
-                const used = stale ? 0 : (status.usage[action]?.used ?? 0);
+                const count = stale ? undefined : status.usage[action]?.used;
+                const used = count ?? 0;
 
                 return (
                   <div key={action}>
                     <div className="flex justify-between text-sm">
                       <dt className="text-secondary">{actionLabels[action]}</dt>
                       <dd className="tabular-nums text-primary">
-                        {used} of {limit}
+                        {count ?? '—'} of {limit}
                       </dd>
                     </div>
                     <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
