@@ -4,7 +4,6 @@ import {
   acceptMethod,
   getApiKeys,
   getGeminiModel,
-  sendJson,
   withQuota,
 } from '../src/server/http.js';
 import { createExpandHookResponse } from '../src/server/scriptExpansion.js';
@@ -15,14 +14,12 @@ export default async function handler(
 ): Promise<void> {
   if (!acceptMethod(request, response, ['POST'])) return;
 
-  await withQuota('expand', request, response, async () => {
-    const result = await createExpandHookResponse({
+  await withQuota('expand', request, response, async (reserveAttempt) => {
+    return createExpandHookResponse({
       apiKeys: getApiKeys(),
+      reserveAttempt,
       body: request.body as unknown,
       model: getGeminiModel(),
     });
-
-    sendJson(response, result.status, result.payload);
-    return result.status;
   });
 }
