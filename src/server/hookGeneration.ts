@@ -69,7 +69,7 @@ export interface HandlerResult<TPayload> {
   payload: TPayload | { error: string; code?: LimitCode };
 }
 
-export const defaultGeminiModel = 'gemini-2.5-flash';
+export const defaultGeminiModel = 'gemini-3.5-flash-lite';
 export const quotaUnavailableMessage =
   "We couldn't check your allowance. Please try again shortly.";
 export const quotaExhaustedMessage =
@@ -1102,9 +1102,10 @@ const callGemini = async (
             temperature: 0.7,
             responseMimeType: 'application/json',
             ...(options.schema ? { responseSchema: options.schema } : {}),
-            thinkingConfig: {
-              thinkingBudget: 0,
-            },
+            // Keep thinking off for speed. Gemini 3 rejects thinkingBudget: 0.
+            thinkingConfig: model.startsWith('gemini-2.')
+              ? { thinkingBudget: 0 }
+              : { thinkingLevel: 'minimal' },
           },
         }),
       },
