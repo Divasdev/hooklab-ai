@@ -63,24 +63,38 @@ const requestStatus = async (key: string): Promise<AccountStatus | null> => {
   }
 };
 
-let pending: Promise<AccountStatus | null> | null = null;
+let pending: { state: AccountState; request: Promise<AccountStatus | null> } | null = null;
 
 /** Loads plan and usage. It never calls the AI model. */
 export const refreshAccount = (): Promise<AccountStatus | null> => {
-  pending ??= requestStatus(state.licenseKey)
+  if (pending?.state === state) return pending.request;
+  const initial = state;
+  const request = requestStatus(initial.licenseKey)
     .then((status) => {
-      if (status) setState({ status });
+      // A slow account read must never overwrite a newer usage header or key.
+      if (state === initial) setState({ status });
       return status;
     })
     .finally(() => {
-      pending = null;
+      if (pending?.state === initial) pending = null;
     });
-  return pending;
+  pending = { state: initial, request };
+  return request;
 };
 
 /** Updates the meter from the usage a metered response reported. */
 export const applyUsage = (snapshot: UsageSnapshot): void => {
-  const current = state.status;
+  if (snapshot.resetAt <= Date.now()) {
+    void refreshAccount();
+    return;
+  }
+  const current = state.status?.resetAt === snapshot.resetAt &&
+    state.status.plan === snapshot.plan ? state.status : null;
+  if ((current?.usage[snapshot.action]?.used ?? 0) > snapshot.used) {
+    // Two simultaneous calls can finish in the opposite order.
+    void refreshAccount();
+    return;
+  }
   const usage = {
     ...(current?.usage ?? {}),
     [snapshot.action]: { used: snapshot.used, limit: snapshot.limit },
@@ -95,6 +109,7 @@ export const applyUsage = (snapshot: UsageSnapshot): void => {
       usage,
     },
   });
+  if (!current) void refreshAccount();
 };
 
 export const activateLicenseKey = async (
@@ -129,7 +144,7 @@ export const removeLicenseKey = (): void => {
   } catch {
     /* Nothing stored, nothing to remove. */
   }
-  setState({ licenseKey: '' });
+  setState({ licenseKey: '', status: null });
   void refreshAccount();
 };
 
@@ -139,8 +154,8 @@ export const remaining = (
   now: number = Date.now(),
 ): number | null => {
   // After the reset time the numbers are stale; treat them as unknown.
-  if (!status || status.resetAt <= now) return null;
-  const { used, limit } = status.usage[action] ?? { used: 0, limit: 0 };
+  if (!status || status.resetAt <= now || !status.usage[action]) return null;
+  const { used, limit } = status.usage[action];
   return Math.max(0, limit - used);
 };
 
