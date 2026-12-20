@@ -13,17 +13,20 @@ Each AI route is metered per visitor per UTC day (see `src/types/plans.ts`):
 
 | Route                    | Action   | Free | Pro |
 | ------------------------ | -------- | ---- | --- |
-| POST /api/generate-hooks | generate | 10   | 100 |
-| POST /api/rewrite-hook   | rewrite  | 20   | 200 |
-| POST /api/expand-hook    | expand   | 10   | 100 |
+| POST /api/generate-hooks | generate | 3    | 100 |
+| POST /api/rewrite-hook   | rewrite  | 5    | 200 |
+| POST /api/expand-hook    | expand   | 2    | 100 |
 
 A free visitor is identified by a hash of their IP address; a Pro visitor by
 their key's customer id. There is also a per-minute limit across all actions
 (8 free, 20 Pro) and a site-wide `DAILY_REQUEST_BUDGET` (default 1000, 0 = off).
+The site budget counts every call to Gemini, including retries and key rotation.
 
-Accepted requests carry an `X-HookLab-Usage` header:
+Successful requests carry an `X-HookLab-Usage` header:
 `{ "action", "plan", "used", "limit", "resetAt" }`. A request that does not end
-in a 2xx status is refunded to the visitor.
+in a 2xx status is refunded to the visitor before the response finishes. A
+stream sends its headers first, so ignore the header if the final line reports
+a failure. Gemini calls made by a failed request still use the site budget.
 
 429 bodies carry a `code`:
 
@@ -32,9 +35,10 @@ in a 2xx status is refunded to the visitor.
 - `busy`: the site-wide budget is reached, or every Gemini key is rate-limited.
 
 Counters use Upstash Redis when `UPSTASH_REDIS_REST_URL`/`_TOKEN` (or the
-`KV_REST_API_*` pair) are set, and process memory otherwise. Memory counters
-reset on a cold start and are not shared between instances. If Redis is
-unreachable the server falls back to memory rather than failing requests.
+`KV_REST_API_*` pair) are set. Each check and reservation is one atomic
+operation, so simultaneous requests cannot exceed a limit. In production, a
+missing or unreachable Redis returns 503 with `Retry-After: 30`. Local
+development and Vercel previews use process memory when Redis is not set.
 
 ## GET and POST /api/account
 
@@ -45,8 +49,9 @@ waitlistOpen }`, plus `licenseExpiresAt` for a valid Pro key or `licenseError`
 for a rejected one.
 
 `POST { "action": "waitlist", "email", "source" }` stores an email for Pro
-updates and returns `{ ok: true }`. It returns 503 when no Redis store is
-configured, 400 for an invalid email and 429 after five tries a day.
+updates and returns `{ ok: true }`. It returns 503 unless
+`PRO_WAITLIST_ENABLED=true` and a Redis store are both set, 400 for an invalid
+email and 429 after five tries a day.
 
 ## Pro keys
 
@@ -149,6 +154,7 @@ capped at 400 characters and escaped; nothing is stored server-side.
 - 429: a usage limit (see the `code`), or all Gemini keys rate-limited.
 - 500: no server API key configured.
 - 502: invalid model output, grounding failure, or upstream failure.
+- 503: usage counters unavailable, or the waitlist is closed.
 
 Gemini calls use a response schema (so replies keep the expected shape), a
 25-second overall timeout, and for streams an 8-second idle timeout; a
