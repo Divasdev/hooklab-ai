@@ -63,7 +63,10 @@ const requestStatus = async (key: string): Promise<AccountStatus | null> => {
   }
 };
 
-let pending: { state: AccountState; request: Promise<AccountStatus | null> } | null = null;
+let pending: {
+  state: AccountState;
+  request: Promise<AccountStatus | null>;
+} | null = null;
 
 /** Loads plan and usage. It never calls the AI model. */
 export const refreshAccount = (): Promise<AccountStatus | null> => {
@@ -88,8 +91,11 @@ export const applyUsage = (snapshot: UsageSnapshot): void => {
     void refreshAccount();
     return;
   }
-  const current = state.status?.resetAt === snapshot.resetAt &&
-    state.status.plan === snapshot.plan ? state.status : null;
+  const current =
+    state.status?.resetAt === snapshot.resetAt &&
+    state.status.plan === snapshot.plan
+      ? state.status
+      : null;
   if ((current?.usage[snapshot.action]?.used ?? 0) > snapshot.used) {
     // Two simultaneous calls can finish in the opposite order.
     void refreshAccount();
