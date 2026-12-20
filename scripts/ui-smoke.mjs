@@ -173,11 +173,9 @@ try {
           : { json: outline(expansionBody.hook) },
       );
     });
-    const cards = page
-      .locator('article')
-      .filter({
-        has: page.getByRole('button', { name: 'More actions' }),
-      });
+    const cards = page.locator('article').filter({
+      has: page.getByRole('button', { name: 'More actions' }),
+    });
     const noOverflow = async (label) =>
       assert.equal(
         await page.evaluate(
@@ -189,22 +187,30 @@ try {
 
     // Home page: an idea typed in the hero opens the app and runs once.
     await page.goto(baseURL);
-    await page.getByRole('heading', { level: 1, name: /lose them at/ }).waitFor();
+    await page
+      .getByRole('heading', { level: 1, name: /lose them at/ })
+      .waitFor();
     await noOverflow('home');
     await page.screenshot({ path: join(output, `home-${width}.png`) });
-    await page.getByRole('textbox', { name: 'Get an email when Pro opens' }).fill('creator@example.com');
+    await page
+      .getByRole('textbox', { name: 'Get an email when Pro opens' })
+      .fill('creator@example.com');
     await page.getByRole('button', { name: 'Notify me' }).click();
     await page.getByText(/You're on the list/).waitFor();
     const idea = page.getByRole('textbox', {
       name: 'Your video idea or script',
     });
     await idea.fill('Too short');
-    await page.getByRole('button', { name: 'Cut 10 hooks', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Cut 10 hooks', exact: true })
+      .click();
     await page.getByText(/at least 20 characters/).waitFor();
     await idea.fill(
       'I spent a month improving my editing workflow and saved hours.',
     );
-    await page.getByRole('button', { name: 'Cut 10 hooks', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Cut 10 hooks', exact: true })
+      .click();
     await page.waitForURL(/\/app$/);
     await cards.first().waitFor();
     assert.equal(generateCalls, 1, 'The idea from the home page runs once');
@@ -227,7 +233,9 @@ try {
     const plan = page.getByRole('dialog', { name: 'Your plan' });
     await plan.waitFor();
     await page.screenshot({ path: join(output, `plan-${width}.png`) });
-    await plan.getByRole('textbox', { name: 'Have a Pro key?' }).fill('HL1-wrong');
+    await plan
+      .getByRole('textbox', { name: 'Have a Pro key?' })
+      .fill('HL1-wrong');
     await plan.getByRole('button', { name: 'Activate' }).click();
     await plan.getByText("That key isn't valid.").waitFor();
     await plan.getByRole('textbox', { name: 'Have a Pro key?' }).fill(validKey);
@@ -278,7 +286,9 @@ try {
     const bytes = await readFile(pngPath);
     assert.equal(bytes.readUInt32BE(16), 1080);
     assert.ok(bytes.length > 10000, 'Export should contain rendered text');
-    await first.getByRole('button', { name: /Turn into script outline/ }).click();
+    await first
+      .getByRole('button', { name: /Turn into script outline/ })
+      .click();
     await first.getByRole('button', { name: 'Building outline…' }).waitFor();
     const outlineDialog = page.getByRole('dialog', { name: 'Script outline' });
     await outlineDialog.waitFor();
@@ -290,7 +300,9 @@ try {
     await page.screenshot({ path: join(output, `outline-${width}.png`) });
     await page.keyboard.press('Escape');
     failExpansion = true;
-    await first.getByRole('button', { name: /Turn into script outline/ }).click();
+    await first
+      .getByRole('button', { name: /Turn into script outline/ })
+      .click();
     await first.getByText(/at its AI limit right now/).waitFor();
     failExpansion = false;
     await page.getByRole('button', { name: /Open saved hooks/ }).click();
