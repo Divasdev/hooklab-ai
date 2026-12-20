@@ -18,7 +18,7 @@ video. Traffic, generated-hook counts, and model scores alone do not show that.
 - Remove public diagnostics, reduce sensitive logs, fix local outline routing
   and production timeout, and protect successful results from storage failures.
 - Regression checks for saved data, safe CSV export, expansion, key rotation,
-  per-process limits and mobile/desktop workflows.
+  shared daily limits and mobile/desktop workflows.
 
 ## Release checks
 
@@ -34,15 +34,15 @@ video. Traffic, generated-hook counts, and model scores alone do not show that.
 
 ## Next development decisions
 
-| Priority | Work                                               | Evidence needed                                            |
-| -------- | -------------------------------------------------- | ---------------------------------------------------------- |
-| Next     | Private feedback and usage measurement             | Define consent and events; never send scripts or hook text |
-| Done     | Server-side daily limits and request budget        | Add Upstash Redis in Vercel so the limits are durable      |
-| Next     | Output-quality evaluation set                      | Collect 30 permissioned ideas across languages and niches  |
-| Later    | Backup/import and cross-device library             | Users losing or switching browsers                         |
-| Later    | Dedicated platform search pages                    | Search demand and distinct examples/content                |
-| Later    | Daily practice challenges                          | Returning creators ask for learning/practice               |
-| Built    | Pro plan with signed keys (see README)             | Set a price and payment link once creators hit the limit   |
+| Priority | Work                                        | Evidence needed                                            |
+| -------- | ------------------------------------------- | ---------------------------------------------------------- |
+| Next     | Private feedback and usage measurement      | Define consent and events; never send scripts or hook text |
+| Done     | Server-side daily limits and request budget | Upstash Redis is live; tune limits from real usage         |
+| Next     | Output-quality evaluation set               | Collect 30 permissioned ideas across languages and niches  |
+| Later    | Backup/import and cross-device library      | Users losing or switching browsers                         |
+| Later    | Dedicated platform search pages             | Search demand and distinct examples/content                |
+| Later    | Daily practice challenges                   | Returning creators ask for learning/practice               |
+| Built    | Pro plan with signed keys (see README)      | Set a price and payment link once creators hit the limit   |
 
 Keep the existing zero-gating policy: no account is needed, only a daily
 allowance. The Pro price, accounts, creator memory, and scheduling need
