@@ -8,6 +8,7 @@ import {
   type Platform,
   type Tone,
 } from '../types/hooks.js';
+import { expandSchema } from './geminiSchemas.js';
 import {
   ModelLimitError,
   callGeminiWithRotation,
@@ -232,7 +233,7 @@ export const createExpandHookResponse = async ({
       model,
       buildExpansionSystemPrompt(request),
       buildExpansionUserPrompt(request),
-      { reserveAttempt },
+      { schema: expandSchema, reserveAttempt },
     );
     const expansion = text ? parseExpansionPayload(text) : null;
 
