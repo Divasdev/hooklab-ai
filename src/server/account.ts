@@ -1,13 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { AccountStatus } from '../types/plans.js';
-import { getVisitor, sendJson } from './http.js';
+import { getVisitor, quotaUnavailable, sendJson } from './http.js';
 import {
-  getDefaultStore,
+  getUpstashConfig,
   isWaitlistOpen,
   normalizeEmail,
   readUsage,
   saveWaitlistEmail,
+  upstashPipeline,
 } from './limits.js';
 
 const waitlistAttemptsPerDay = 5;
@@ -28,11 +29,11 @@ export const handleAccountRequest = async (
   const visitor = getVisitor(request);
 
   if (request.method === 'GET') {
-    const { usage, resetAt } = await readUsage(visitor);
+    const counters = await readUsage(visitor).catch(() => null);
+    if (!counters) return quotaUnavailable(response);
     const status: AccountStatus = {
       plan: visitor.plan,
-      usage,
-      resetAt,
+      ...counters,
       waitlistOpen: isWaitlistOpen(),
       ...(visitor.license
         ? { licenseExpiresAt: visitor.license.expiresAt }
@@ -54,11 +55,17 @@ export const handleAccountRequest = async (
     return;
   }
 
-  const day = new Date().toISOString().slice(0, 10);
-  const attempts = await getDefaultStore().incr(
-    `hl:w:${day}:${visitor.id}`,
-    172_800,
-  );
+  const config = getUpstashConfig(process.env);
+  if (!config || !isWaitlistOpen()) {
+    sendJson(response, 503, { error: "The waitlist isn't open yet." });
+    return;
+  }
+  const key = `hl:w:${new Date().toISOString().slice(0, 10)}:${visitor.id}`;
+  const [attempts] = await upstashPipeline(config, [
+    ['INCR', key],
+    ['EXPIRE', key, 172_800, 'NX'],
+  ]).catch(() => []);
+  if (typeof attempts !== 'number') return quotaUnavailable(response);
   if (attempts > waitlistAttemptsPerDay) {
     sendJson(response, 429, { error: 'Too many tries. Come back tomorrow.' });
     return;
