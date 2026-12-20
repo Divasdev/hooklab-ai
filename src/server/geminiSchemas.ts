@@ -84,6 +84,36 @@ export const rewriteSchema: GeminiSchema = {
   propertyOrdering: hookFields,
 };
 
+const beatFields = ['label', 'duration_hint', 'description'];
+
+/** The beat count must match parseExpansionPayload; the prompt alone isn't enough. */
+export const expandSchema: GeminiSchema = {
+  type: 'OBJECT',
+  properties: {
+    outline: {
+      type: 'OBJECT',
+      properties: {
+        hook_recap: text,
+        beats: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: { label: text, duration_hint: text, description: text },
+            required: beatFields,
+            propertyOrdering: beatFields,
+          },
+          minItems: 4,
+          maxItems: 6,
+        },
+        cta_suggestion: text,
+      },
+      required: ['hook_recap', 'beats', 'cta_suggestion'],
+      propertyOrdering: ['hook_recap', 'beats', 'cta_suggestion'],
+    },
+  },
+  required: ['outline'],
+};
+
 const verdict: GeminiSchema = {
   type: 'OBJECT',
   properties: { winner: { type: 'STRING', enum: ['A', 'B'] }, reason: text },
