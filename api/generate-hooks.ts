@@ -9,7 +9,6 @@ import {
   acceptMethod,
   getApiKeys,
   getGeminiModel,
-  sendJson,
   withQuota,
 } from '../src/server/http.js';
 
@@ -21,9 +20,10 @@ export default async function handler(
 ): Promise<void> {
   if (!acceptMethod(request, response, ['POST'])) return;
 
-  await withQuota('generate', request, response, async () => {
+  await withQuota('generate', request, response, async (reserveAttempt) => {
     const options = {
       apiKeys: getApiKeys(),
+      reserveAttempt,
       body: request.body as unknown,
       model: getGeminiModel(),
     };
@@ -32,8 +32,6 @@ export default async function handler(
       return streamGenerateHooks(response, options);
     }
 
-    const result = await createGenerateHooksResponse(options);
-    sendJson(response, result.status, result.payload);
-    return result.status;
+    return createGenerateHooksResponse(options);
   });
 }
