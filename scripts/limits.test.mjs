@@ -160,16 +160,26 @@ assert.match(rejected.licenseError, /Pro key/);
   await validRequest.release(200);
   await invalid.release(400);
   const { usage } = await readUsage(free, { env, store, now });
-  assert.equal(usage.generate.used, 1, 'A reservation can be refunded only once');
+  assert.equal(
+    usage.generate.used,
+    1,
+    'A reservation can be refunded only once',
+  );
 }
 
 for (const [action, limit] of Object.entries(planLimits.free)) {
   const store = createMemoryStore(() => now);
-  const results = await Promise.all(Array.from({length: limit + 1}, () =>
-    reserve(action, free, {env, store, now})));
-  assert.equal(results.filter(r => r.ok).length, limit);
-  assert.equal(results.find(r => !r.ok).code, 'daily_limit');
-  assert.equal((await readUsage(free, {env, store, now})).usage[action].used, limit);
+  const results = await Promise.all(
+    Array.from({ length: limit + 1 }, () =>
+      reserve(action, free, { env, store, now }),
+    ),
+  );
+  assert.equal(results.filter((r) => r.ok).length, limit);
+  assert.equal(results.find((r) => !r.ok).code, 'daily_limit');
+  assert.equal(
+    (await readUsage(free, { env, store, now })).usage[action].used,
+    limit,
+  );
 }
 
 // --- Burst limit ----------------------------------------------------------
@@ -259,11 +269,15 @@ for (const [action, limit] of Object.entries(planLimits.free)) {
 }
 {
   const store = createMemoryStore(() => now);
-  const opts = {env: {DAILY_REQUEST_BUDGET:'2'}, store, now};
+  const opts = { env: { DAILY_REQUEST_BUDGET: '2' }, store, now };
   const first = await reserve('generate', free, opts);
   assert.ok(await first.reserveAttempt());
   assert.ok(await first.reserveAttempt());
-  assert.equal(await first.reserveAttempt(), false, 'Retry blocked at site budget');
+  assert.equal(
+    await first.reserveAttempt(),
+    false,
+    'Retry blocked at site budget',
+  );
   await first.release(502);
   assert.equal((await readUsage(free, opts)).usage.generate.used, 0);
   assert.equal((await reserve('rewrite', pro, opts)).code, 'busy');
@@ -274,9 +288,18 @@ assert.equal(getDailyBudget({ DAILY_REQUEST_BUDGET: '0' }), 0);
 assert.equal(getDailyBudget({ DAILY_REQUEST_BUDGET: 'lots' }), 1000);
 assert.equal(getDailyBudget({ DAILY_REQUEST_BUDGET: '0.5' }), 1000);
 
-assert.throws(() => getDefaultStore({VERCEL_ENV:'production'}), /shared quota/);
-assert.throws(() => getDefaultStore({NODE_ENV:'production', KV_REST_API_URL:'https://x'}), /shared quota/);
-assert.doesNotThrow(() => getDefaultStore({VERCEL_ENV:'preview',NODE_ENV:'production'}));
+assert.throws(
+  () => getDefaultStore({ VERCEL_ENV: 'production' }),
+  /shared quota/,
+);
+assert.throws(
+  () =>
+    getDefaultStore({ NODE_ENV: 'production', KV_REST_API_URL: 'https://x' }),
+  /shared quota/,
+);
+assert.doesNotThrow(() =>
+  getDefaultStore({ VERCEL_ENV: 'preview', NODE_ENV: 'production' }),
+);
 
 // --- Waitlist -------------------------------------------------------------
 assert.equal(normalizeEmail('  Creator@Example.COM '), 'creator@example.com');
@@ -289,7 +312,11 @@ assert.equal(
   false,
 );
 assert.equal(
-  isWaitlistOpen({ KV_REST_API_URL: 'https://x', KV_REST_API_TOKEN: 't', PRO_WAITLIST_ENABLED:'true' }),
+  isWaitlistOpen({
+    KV_REST_API_URL: 'https://x',
+    KV_REST_API_TOKEN: 't',
+    PRO_WAITLIST_ENABLED: 'true',
+  }),
   true,
 );
 assert.equal(
@@ -309,7 +336,7 @@ try {
     return new Response(JSON.stringify(batch.map(() => ({ result: 1 }))));
   };
   const redisEnv = {
-    PRO_WAITLIST_ENABLED:'true',
+    PRO_WAITLIST_ENABLED: 'true',
     UPSTASH_REDIS_REST_URL: 'https://redis.example/',
     UPSTASH_REDIS_REST_TOKEN: 'token',
   };
@@ -337,66 +364,80 @@ try {
 
   // Production must never grant new allowances or report empty usage when
   // Redis is missing, offline, or returns a malformed response.
-  const {withQuota, usageHeader} = await load('src/server/http.ts');
-  const {handleAccountRequest} = await load('src/server/account.ts');
-  const request = {method:'GET',headers:{'x-forwarded-for':'203.0.113.5'}};
+  const { withQuota, usageHeader } = await load('src/server/http.ts');
+  const { handleAccountRequest } = await load('src/server/account.ts');
+  const request = {
+    method: 'GET',
+    headers: { 'x-forwarded-for': '203.0.113.5' },
+  };
   const events = [];
   const mockResponse = () => ({
-    headers:{},
-    setHeader(name,value){ this.headers[name] = value; },
-    removeHeader(name){ delete this.headers[name]; },
-    end(value){ this.body = JSON.parse(value); events.push('end'); },
+    headers: {},
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
+    removeHeader(name) {
+      delete this.headers[name];
+    },
+    end(value) {
+      this.body = JSON.parse(value);
+      events.push('end');
+    },
   });
   const blocked = async (status) => {
     const response = mockResponse();
-    await withQuota('generate',request,response,async () => assert.fail('Unexpected Gemini call'));
-    assert.equal(response.statusCode,status);
-    assert.equal(response.headers[usageHeader],undefined);
+    await withQuota('generate', request, response, async () =>
+      assert.fail('Unexpected Gemini call'),
+    );
+    assert.equal(response.statusCode, status);
+    assert.equal(response.headers[usageHeader], undefined);
     return response;
   };
-  process.env = {VERCEL_ENV:'production'};
-  assert.equal((await blocked(503)).headers['Retry-After'],'30');
-  Object.assign(process.env,redisEnv);
+  process.env = { VERCEL_ENV: 'production' };
+  assert.equal((await blocked(503)).headers['Retry-After'], '30');
+  Object.assign(process.env, redisEnv);
   for (const reply of [
-    () => new Response('offline',{status:500}),
-    () => Response.json([{error:'Redis failed'}]),
-    () => Response.json([{result:[]}]),
+    () => new Response('offline', { status: 500 }),
+    () => Response.json([{ error: 'Redis failed' }]),
+    () => Response.json([{ result: [] }]),
     () => Response.json([]),
-    () => {throw new Error('timeout');}
+    () => {
+      throw new Error('timeout');
+    },
   ]) {
     globalThis.fetch = async () => reply();
     await blocked(503);
     const response = mockResponse();
-    await handleAccountRequest(request,response);
-    assert.equal(response.statusCode,503);
+    await handleAccountRequest(request, response);
+    assert.equal(response.statusCode, 503);
     assert.equal(response.body.usage, undefined);
   }
-  globalThis.fetch = async () => Response.json([{result:'daily_limit'}]);
+  globalThis.fetch = async () => Response.json([{ result: 'daily_limit' }]);
   const denied = await blocked(429);
-  assert.equal(denied.body.usage.used,3);
-  assert.equal(denied.body.code,'daily_limit');
+  assert.equal(denied.body.usage.used, 3);
+  assert.equal(denied.body.code, 'daily_limit');
 
-  for (const streamed of [false,true]) {
+  for (const streamed of [false, true]) {
     events.length = 0;
-    globalThis.fetch = async (_,init) => {
-      const [[command,script,keyCount]] = JSON.parse(init.body);
-      assert.equal(command,'EVAL');
+    globalThis.fetch = async (_, init) => {
+      const [[command, script, keyCount]] = JSON.parse(init.body);
+      assert.equal(command, 'EVAL');
       if (script.includes('DECR')) {
-        await new Promise(resolve => setTimeout(resolve,1));
+        await new Promise((resolve) => setTimeout(resolve, 1));
         events.push('refunded');
-        assert.equal(keyCount,streamed ? 1 : 2);
+        assert.equal(keyCount, streamed ? 1 : 2);
       } else {
         events.push('reserved');
       }
-      return Response.json([{result:1}]);
+      return Response.json([{ result: 1 }]);
     };
     const response = mockResponse();
     const status = streamed ? 502 : 400;
-    await withQuota('generate',request,response,async (reserveAttempt) => {
-      if(streamed) assert.ok(await reserveAttempt());
-      return {status,streamed,payload:{error:'failed'}};
+    await withQuota('generate', request, response, async (reserveAttempt) => {
+      if (streamed) assert.ok(await reserveAttempt());
+      return { status, streamed, payload: { error: 'failed' } };
     });
-    assert.deepEqual(events,['reserved','refunded','end']);
+    assert.deepEqual(events, ['reserved', 'refunded', 'end']);
     assert.equal(streamed ? response.body.status : response.statusCode, status);
     assert.equal(response.headers[usageHeader], undefined);
   }
