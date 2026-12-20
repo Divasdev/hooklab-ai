@@ -53,14 +53,12 @@ interface GeminiGenerateContentResponse {
 export type GenerateStreamEvent =
   { type: 'hook'; hook: HookResult } | { type: 'reset' };
 
-export interface GenerateHooksHandlerOptions {
-  apiKeys: string[];
-  body: unknown;
-  model?: string;
+export interface GenerateHooksHandlerOptions extends RewriteHookHandlerOptions {
   onEvent?: (event: GenerateStreamEvent) => void;
 }
 
 export interface RewriteHookHandlerOptions {
+  reserveAttempt: () => Promise<boolean>;
   apiKeys: string[];
   body: unknown;
   model?: string;
@@ -72,6 +70,7 @@ export interface HandlerResult<TPayload> {
 }
 
 export const defaultGeminiModel = 'gemini-2.5-flash';
+export const quotaUnavailableMessage = "We couldn't check your allowance. Please try again shortly.";
 export const quotaExhaustedMessage =
   'HookLab is at its AI usage limit right now. Please try again in a few minutes.';
 // A full reply takes ~10s; a stream silent for 8s has stalled and is retried.
@@ -974,6 +973,7 @@ export class GeminiApiError extends Error {
 }
 
 export interface GeminiCallOptions {
+  reserveAttempt: () => Promise<boolean>;
   /** Gemini response schema; enforces the JSON shape so fewer replies need a retry. */
   schema?: GeminiSchema;
   /** When set, the reply is streamed and called with the accumulated text. */
@@ -1057,7 +1057,7 @@ const callGemini = async (
   model: string,
   systemPrompt: string,
   userPrompt: string,
-  options: GeminiCallOptions = {},
+  options: GeminiCallOptions,
 ): Promise<string | null> => {
   const start = Date.now();
   const method = options.onText
@@ -1141,10 +1141,15 @@ const callGemini = async (
   }
 };
 
-export class AllKeysExhaustedError extends Error {
-  constructor() {
-    super('All API keys exhausted');
-    this.name = 'AllKeysExhaustedError';
+export class ModelLimitError extends Error {
+  constructor(private readonly unavailable = false) {
+    super(unavailable ? quotaUnavailableMessage : quotaExhaustedMessage);
+  }
+
+  toResult(): HandlerResult<never> {
+    return this.unavailable
+      ? { status: 503, payload: { error: this.message } }
+      : { status: 429, payload: { error: this.message, code: 'busy' } };
   }
 }
 
@@ -1173,7 +1178,7 @@ export const callGeminiWithRotation = async (
   model: string,
   systemPrompt: string,
   userPrompt: string,
-  options: GeminiCallOptions = {},
+  options: GeminiCallOptions,
 ): Promise<string | null> => {
   const now = Date.now();
   const readyKeys = apiKeys.filter(
@@ -1186,10 +1191,17 @@ export const callGeminiWithRotation = async (
 
   if (apiKeys.length > 0 && readyKeys.length === 0) {
     console.warn('[HookLab] Every key is resting after a rate limit.');
-    throw new AllKeysExhaustedError();
+    throw new ModelLimitError();
   }
 
   for (let i = 0; i < readyKeys.length; i += 1) {
+    // Every outbound call, including key rotation and schema retries, must
+    // fit the site budget. These retries never cost another visitor action.
+    const allowed = await options.reserveAttempt().catch(() => {
+      console.warn('[HookLab] Could not reserve another model attempt.');
+      throw new ModelLimitError(true);
+    });
+    if (!allowed) throw new ModelLimitError();
     const key = readyKeys[i];
     const start = Date.now();
 
@@ -1226,7 +1238,7 @@ export const callGeminiWithRotation = async (
 
   if (readyKeys.length > 0) {
     console.error('[HookLab] All ready keys were rate-limited.');
-    throw new AllKeysExhaustedError();
+    throw new ModelLimitError();
   }
 
   console.warn('[HookLab] Gemini rotation finished without a result or error.');
@@ -1235,6 +1247,7 @@ export const callGeminiWithRotation = async (
 
 export const createGenerateHooksResponse = async ({
   apiKeys,
+  reserveAttempt,
   body,
   model = defaultGeminiModel,
   onEvent,
@@ -1265,13 +1278,14 @@ export const createGenerateHooksResponse = async ({
     schema: GeminiSchema,
     attempt: number,
   ): GeminiCallOptions => {
-    if (!onEvent) return { schema };
+    if (!onEvent) return { schema, reserveAttempt };
     if (attempt > 0) onEvent({ type: 'reset' });
 
     let sent = 0;
     const timecode = hookWindowTimecodes[request.hookWindow];
     return {
       schema,
+      reserveAttempt,
       onText: (accumulatedText) => {
         const streamed = extractStreamedHooks(accumulatedText, timecode);
         for (; sent < streamed.length; sent += 1) {
@@ -1293,7 +1307,7 @@ export const createGenerateHooksResponse = async ({
             model,
             buildCompareSystemPrompt(request),
             buildCompareUserPrompt(request, attempt > 0),
-            { schema: compareSchema },
+            { schema: compareSchema, reserveAttempt },
           );
           const parsedCompare = text ? parseComparePayload(text) : null;
 
@@ -1305,15 +1319,7 @@ export const createGenerateHooksResponse = async ({
             `[HookLab] Compare payload parse failed on attempt ${attempt + 1}.`,
           );
         } catch (err) {
-          if (err instanceof AllKeysExhaustedError) {
-            return {
-              status: 429,
-              payload: {
-                error: quotaExhaustedMessage,
-                code: 'busy',
-              },
-            };
-          }
+          if (err instanceof ModelLimitError) return err.toResult();
           if (err instanceof GeminiApiError) {
             geminiError = { status: err.status, message: err.message };
           } else {
@@ -1354,15 +1360,7 @@ export const createGenerateHooksResponse = async ({
             `[HookLab] Roast payload parse/grounding failed on attempt ${attempt + 1}.`,
           );
         } catch (err) {
-          if (err instanceof AllKeysExhaustedError) {
-            return {
-              status: 429,
-              payload: {
-                error: quotaExhaustedMessage,
-                code: 'busy',
-              },
-            };
-          }
+          if (err instanceof ModelLimitError) return err.toResult();
           if (err instanceof GeminiApiError) {
             geminiError = { status: err.status, message: err.message };
           } else {
@@ -1398,15 +1396,7 @@ export const createGenerateHooksResponse = async ({
             `[HookLab] Generate payload parse/grounding failed on attempt ${attempt + 1}.`,
           );
         } catch (err) {
-          if (err instanceof AllKeysExhaustedError) {
-            return {
-              status: 429,
-              payload: {
-                error: quotaExhaustedMessage,
-                code: 'busy',
-              },
-            };
-          }
+          if (err instanceof ModelLimitError) return err.toResult();
           if (err instanceof GeminiApiError) {
             geminiError = { status: err.status, message: err.message };
           } else {
@@ -1451,6 +1441,7 @@ export const createGenerateHooksResponse = async ({
 
 export const createRewriteHookResponse = async ({
   apiKeys,
+  reserveAttempt,
   body,
   model = defaultGeminiModel,
 }: RewriteHookHandlerOptions): Promise<HandlerResult<RewriteHookResponse>> => {
@@ -1479,7 +1470,7 @@ export const createRewriteHookResponse = async ({
       model,
       buildRewriteSystemPrompt(request),
       request.hook,
-      { schema: rewriteSchema },
+      { schema: rewriteSchema, reserveAttempt },
     );
     const rewrittenHook = text ? parseRewritePayload(text) : null;
 
@@ -1493,15 +1484,7 @@ export const createRewriteHookResponse = async ({
 
     return { status: 200, payload: rewrittenHook };
   } catch (err) {
-    if (err instanceof AllKeysExhaustedError) {
-      return {
-        status: 429,
-        payload: {
-          error: quotaExhaustedMessage,
-          code: 'busy',
-        },
-      };
-    }
+    if (err instanceof ModelLimitError) return err.toResult();
     if (err instanceof GeminiApiError) {
       console.error(
         `[HookLab] Returning rewrite Gemini error to client. status=${err.status}`,
