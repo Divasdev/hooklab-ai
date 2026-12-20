@@ -17,17 +17,25 @@ import {
 
 type Env = Record<string, string | undefined>;
 
-/**
- * Counters live in Upstash Redis when it is configured (durable across
- * serverless instances) and in process memory otherwise. Memory counters reset
- * on a cold start, so production should set the Upstash variables.
- */
+interface Claim {
+  burst: string;
+  daily: string;
+  global: string;
+  burstLimit: number;
+  limit: number;
+  budget: number;
+}
+
+/** Check and reserve in a single operation, including under concurrent load. */
 export interface CounterStore {
-  /** Adds one and returns the new value; the key expires after `ttlSeconds`. */
-  incr(key: string, ttlSeconds: number): Promise<number>;
-  decr(key: string): Promise<void>;
+  claim(input: Claim): Promise<number | LimitCode>;
+  claimRetry(global: string, budget: number): Promise<boolean>;
+  refund(keys: string[]): Promise<void>;
   get(keys: string[]): Promise<number[]>;
 }
+
+const burstTtl = 90;
+const twoDaysSeconds = 172_800;
 
 interface MemoryEntry {
   count: number;
@@ -47,23 +55,39 @@ export const createMemoryStore = (
     return entry;
   };
 
-  // Promise-returning so memory and Redis stores are interchangeable.
+  const incr = (key: string, ttlSeconds: number): number => {
+    if (entries.size > 5000) {
+      for (const candidate of entries.keys()) live(candidate);
+    }
+    const entry = live(key);
+    if (entry) return ++entry.count;
+    entries.set(key, { count: 1, expiresAt: clock() + ttlSeconds * 1000 });
+    return 1;
+  };
+
   return {
-    incr: (key, ttlSeconds) => {
-      if (entries.size > 5000) {
-        for (const candidate of entries.keys()) live(candidate);
+    claim: ({ burst, daily, global, burstLimit, limit, budget }) => {
+      if (incr(burst, burstTtl) > burstLimit)
+        return Promise.resolve('slow_down');
+      if ((live(daily)?.count ?? 0) >= limit)
+        return Promise.resolve('daily_limit');
+      if (budget > 0) {
+        if ((live(global)?.count ?? 0) >= budget)
+          return Promise.resolve('busy');
+        incr(global, twoDaysSeconds);
       }
-      const entry = live(key);
-      if (entry) {
-        entry.count += 1;
-        return Promise.resolve(entry.count);
-      }
-      entries.set(key, { count: 1, expiresAt: clock() + ttlSeconds * 1000 });
-      return Promise.resolve(1);
+      return Promise.resolve(incr(daily, twoDaysSeconds));
     },
-    decr: (key) => {
-      const entry = live(key);
-      if (entry && entry.count > 0) entry.count -= 1;
+    claimRetry: (global, budget) => {
+      if ((live(global)?.count ?? 0) >= budget) return Promise.resolve(false);
+      incr(global, twoDaysSeconds);
+      return Promise.resolve(true);
+    },
+    refund: (keys) => {
+      for (const key of keys) {
+        const entry = live(key);
+        if (entry && entry.count > 0) entry.count -= 1;
+      }
       return Promise.resolve();
     },
     get: (keys) => Promise.resolve(keys.map((key) => live(key)?.count ?? 0)),
@@ -76,9 +100,12 @@ interface UpstashConfig {
 }
 
 export const getUpstashConfig = (env: Env): UpstashConfig | null => {
-  const url = (env.UPSTASH_REDIS_REST_URL ?? env.KV_REST_API_URL)?.trim();
-  const token = (env.UPSTASH_REDIS_REST_TOKEN ?? env.KV_REST_API_TOKEN)?.trim();
-  return url && token ? { url: url.replace(/\/+$/, ''), token } : null;
+  for (const prefix of ['UPSTASH_REDIS_REST', 'KV_REST_API']) {
+    const url = env[`${prefix}_URL`]?.trim();
+    const token = env[`${prefix}_TOKEN`]?.trim();
+    if (url && token) return { url: url.replace(/\/+$/, ''), token };
+  }
+  return null;
 };
 
 const upstashTimeoutMs = 2000;
@@ -103,75 +130,123 @@ export const upstashPipeline = async (
     result?: unknown;
     error?: string;
   }>;
+  if (!Array.isArray(results) || results.length !== commands.length) {
+    throw new Error('Invalid Upstash response');
+  }
   return results.map((entry) => {
-    if (entry.error) throw new Error('Upstash command failed');
+    if (entry?.error || entry?.result === undefined)
+      throw new Error('Upstash command failed');
     return entry.result;
   });
 };
 
-const createUpstashStore = (
-  config: UpstashConfig,
-  fallback: CounterStore,
-): CounterStore => {
-  // If Redis is down, keep serving with in-memory limits instead of failing.
-  const guarded = async <T>(
-    run: () => Promise<T>,
-    otherwise: () => Promise<T>,
-  ): Promise<T> => {
-    try {
-      return await run();
-    } catch {
-      console.warn('[HookLab] Limit store unreachable; using memory limits.');
-      return otherwise();
-    }
+// One round trip to the primary. A pipeline of individual increments cannot
+// check all three limits atomically, especially when two functions cold start.
+const incrementScript = `
+local function increment(key, ttl)
+  local count = redis.call('INCR', key)
+  if count == 1 then redis.call('EXPIRE', key, ttl) end
+  return count
+end
+`;
+
+const claimScript = `${incrementScript}
+if increment(KEYS[1], ARGV[4]) > tonumber(ARGV[1]) then return 'slow_down' end
+local daily = tonumber(redis.call('GET', KEYS[2]) or '0')
+if daily >= tonumber(ARGV[2]) then return 'daily_limit' end
+local budget = tonumber(ARGV[3])
+if budget > 0 then
+  if tonumber(redis.call('GET', KEYS[3]) or '0') >= budget then return 'busy' end
+  increment(KEYS[3], ARGV[5])
+end
+return increment(KEYS[2], ARGV[5])
+`;
+
+const retryScript = `${incrementScript}
+if tonumber(redis.call('GET', KEYS[1]) or '0') >= tonumber(ARGV[1]) then return 0 end
+increment(KEYS[1], ARGV[2])
+return 1
+`;
+
+const refundScript = `
+for _, key in ipairs(KEYS) do
+  if tonumber(redis.call('GET', key) or '0') > 0 then redis.call('DECR', key) end
+end
+return 1
+`;
+
+const createUpstashStore = (config: UpstashConfig): CounterStore => {
+  const run = async (script: string, keys: string[], args: number[] = []) => {
+    const [result] = await upstashPipeline(config, [
+      ['EVAL', script, keys.length, ...keys, ...args],
+    ]);
+    return result;
   };
 
   return {
-    incr: (key, ttlSeconds) =>
-      guarded(
-        async () => {
-          const [count] = await upstashPipeline(config, [
-            ['INCR', key],
-            ['EXPIRE', key, ttlSeconds, 'NX'],
-          ]);
-          return Number(count);
-        },
-        () => fallback.incr(key, ttlSeconds),
-      ),
-    decr: (key) =>
-      guarded(
-        async () => {
-          await upstashPipeline(config, [['DECR', key]]);
-        },
-        () => fallback.decr(key),
-      ),
-    get: (keys) =>
-      guarded(
-        async () =>
-          (await upstashPipeline(config, [['MGET', ...keys]])).flatMap(
-            (values) =>
-              (values as Array<string | null>).map((value) =>
-                Math.max(0, Number(value ?? 0)),
-              ),
-          ),
-        () => fallback.get(keys),
-      ),
+    claim: async ({ burst, daily, global, burstLimit, limit, budget }) => {
+      const result = await run(
+        claimScript,
+        [burst, daily, global],
+        [burstLimit, limit, budget, burstTtl, twoDaysSeconds],
+      );
+      if (
+        result === 'daily_limit' ||
+        result === 'slow_down' ||
+        result === 'busy'
+      ) {
+        return result;
+      }
+      if (
+        typeof result !== 'number' ||
+        !Number.isSafeInteger(result) ||
+        result < 1 ||
+        result > limit
+      ) {
+        throw new Error('Invalid Redis reservation');
+      }
+      return result;
+    },
+    claimRetry: async (global, budget) => {
+      const result = await run(retryScript, [global], [budget, twoDaysSeconds]);
+      if (result !== 0 && result !== 1) throw new Error('Invalid retry reservation');
+      return result === 1;
+    },
+    refund: async (keys) => {
+      await run(refundScript, keys);
+    },
+    get: async (keys) => {
+      // Use the same primary as claim(), even on a different Vercel instance.
+      const counts = await run("return redis.call('MGET', unpack(KEYS))", keys);
+      if (!Array.isArray(counts) || counts.length !== keys.length) {
+        throw new Error('Invalid Redis counter response');
+      }
+      return counts.map((count) => {
+        if (count === null) return 0;
+        if (
+          !/^\d+$/.test(String(count)) ||
+          !Number.isSafeInteger(Number(count))
+        ) {
+          throw new Error('Invalid Redis counter');
+        }
+        return Number(count);
+      });
+    },
   };
 };
 
 const memoryStore = createMemoryStore();
-let cachedStore: { key: string; store: CounterStore } | null = null;
 
 export const getDefaultStore = (env: Env = process.env): CounterStore => {
   const config = getUpstashConfig(env);
-  if (!config) return memoryStore;
-  if (cachedStore?.key !== config.url) {
-    cachedStore = {
-      key: config.url,
-      store: createUpstashStore(config, memoryStore),
-    };
+  if (config) return createUpstashStore(config);
+  if (
+    env.VERCEL_ENV === 'production' ||
+    (!env.VERCEL_ENV && (env.VERCEL === '1' || env.NODE_ENV === 'production'))
+  ) {
+    throw new Error('Production requires shared quota storage');
   }
-  return cachedStore.store;
+  return memoryStore;
 };
 
 export interface Visitor {
@@ -229,16 +304,13 @@ const globalKey = (now: number) => `hl:g:${dayOf(now)}`;
 // Requests per minute across all actions; stops scripts, not people.
 const burstLimits: Record<Plan, number> = { free: 8, pro: 20 };
 const defaultDailyBudget = 1000;
-const twoDaysSeconds = 172_800;
 
 /** 0 switches the service-wide cap off. */
 export const getDailyBudget = (env: Env): number => {
   const raw = env.DAILY_REQUEST_BUDGET?.trim();
-  if (!raw) return defaultDailyBudget;
+  if (!raw || !/^\d+$/.test(raw)) return defaultDailyBudget;
   const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 0
-    ? Math.floor(parsed)
-    : defaultDailyBudget;
+  return Number.isSafeInteger(parsed) ? parsed : defaultDailyBudget;
 };
 
 export const limitMessages: Record<LimitCode, string> = {
@@ -257,6 +329,8 @@ export type Reservation =
   | {
       ok: true;
       usage: UsageSnapshot;
+      /** The first model attempt is reserved with the visitor's action. */
+      reserveAttempt: () => Promise<boolean>;
       /** Call with the final HTTP status; failed requests are not charged. */
       release: (status: number) => Promise<void>;
     }
@@ -279,43 +353,46 @@ export const reserve = async (
     resetAt: nextResetAt(now),
   });
 
-  if (
-    (await store.incr(burstKey(now, visitor), 90)) > burstLimits[visitor.plan]
-  ) {
-    return { ok: false, code: 'slow_down', message: limitMessages.slow_down };
-  }
-
   const daily = dailyKey(now, action, visitor);
-  const used = await store.incr(daily, twoDaysSeconds);
-  if (used > limit) {
-    await store.decr(daily);
+  const budget = getDailyBudget(env);
+  const global = globalKey(now);
+  const used = await store.claim({
+    burst: burstKey(now, visitor),
+    daily,
+    global,
+    burstLimit: burstLimits[visitor.plan],
+    limit,
+    budget,
+  });
+  if (typeof used !== 'number') {
     return {
       ok: false,
-      code: 'daily_limit',
-      message: limitMessages.daily_limit,
-      usage: snapshot(limit),
+      code: used,
+      message: limitMessages[used],
+      ...(used === 'daily_limit' ? { usage: snapshot(limit) } : {}),
     };
   }
 
-  const budget = getDailyBudget(env);
-  const global = globalKey(now);
-  if (budget > 0 && (await store.incr(global, twoDaysSeconds)) > budget) {
-    await Promise.all([store.decr(global), store.decr(daily)]);
-    console.warn('[HookLab] Daily request budget reached.');
-    return { ok: false, code: 'busy', message: limitMessages.busy };
-  }
-
+  let settled = false;
+  let attempted = false;
   return {
     ok: true,
     usage: snapshot(used),
+    reserveAttempt: async () => {
+      if (settled) return false;
+      if (attempted && budget > 0) {
+        return store.claimRetry(globalKey(options.now ?? Date.now()), budget);
+      }
+      attempted = true;
+      return true;
+    },
     release: async (status) => {
+      if (settled) return;
+      settled = true;
       if (status >= 200 && status < 300) return;
-      // The visitor is never charged for a failed request. The service-wide
-      // budget is only refunded when no AI call can have been made.
-      await Promise.all([
-        store.decr(daily),
-        budget > 0 && status === 400 ? store.decr(global) : undefined,
-      ]);
+      // Invalid input and resting API keys never reached Gemini. Once sent,
+      // even failed attempts consume site budget, including upstream 400s.
+      await store.refund(budget > 0 && !attempted ? [daily, global] : [daily]);
     },
   };
 };
@@ -340,7 +417,7 @@ export const readUsage = async (
 };
 
 export const isWaitlistOpen = (env: Env = process.env): boolean =>
-  getUpstashConfig(env) !== null;
+  env.PRO_WAITLIST_ENABLED === 'true' && getUpstashConfig(env) !== null;
 
 const emailPattern = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
@@ -356,8 +433,9 @@ export const saveWaitlistEmail = async (
   source: string,
   options: { env?: Env; now?: number } = {},
 ): Promise<'saved' | 'closed' | 'failed'> => {
-  const config = getUpstashConfig(options.env ?? process.env);
-  if (!config) return 'closed';
+  const env = options.env ?? process.env;
+  const config = getUpstashConfig(env);
+  if (!config || !isWaitlistOpen(env)) return 'closed';
 
   try {
     const [added] = await upstashPipeline(config, [
