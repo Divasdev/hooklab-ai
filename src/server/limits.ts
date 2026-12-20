@@ -209,7 +209,8 @@ const createUpstashStore = (config: UpstashConfig): CounterStore => {
     },
     claimRetry: async (global, budget) => {
       const result = await run(retryScript, [global], [budget, twoDaysSeconds]);
-      if (result !== 0 && result !== 1) throw new Error('Invalid retry reservation');
+      if (result !== 0 && result !== 1)
+        throw new Error('Invalid retry reservation');
       return result === 1;
     },
     refund: async (keys) => {
