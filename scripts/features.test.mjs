@@ -105,6 +105,7 @@ const success = (payload) =>
 try {
   const invoke = (overrides = {}) =>
     createExpandHookResponse({
+      reserveAttempt: async () => true,
       body,
       apiKeys: ['private-test-key'],
       ...overrides,
@@ -143,6 +144,19 @@ try {
     200,
   );
   assert.equal(rotationCalls, 2);
+  let reservations = 0;
+  rotationCalls = 0;
+  const blockedRotation = await invoke({
+    apiKeys: ['rotate-a', 'rotate-b'],
+    reserveAttempt: async () => ++reservations === 1,
+  });
+  assert.equal(blockedRotation.status, 429);
+  assert.equal(rotationCalls, 1, 'Rotating keys cannot bypass the site budget');
+  const unavailable = await invoke({
+    reserveAttempt: async () => { throw new Error('Redis unavailable'); },
+  });
+  assert.equal(unavailable.status, 503);
+  assert.equal(rotationCalls, 1);
   globalThis.fetch = async () => new Response('{}', { status: 429 });
   const exhausted = await invoke();
   assert.equal(exhausted.status, 429);
@@ -306,6 +320,7 @@ try {
   globalThis.fetch = async () =>
     success(JSON.stringify({ hooks: modelHooks(true) }));
   const withOverlay = await createGenerateHooksResponse({
+    reserveAttempt: async () => true,
     body: generateBody,
     apiKeys: ['overlay-key'],
   });
@@ -321,6 +336,7 @@ try {
   globalThis.fetch = async () =>
     success(JSON.stringify({ hooks: modelHooks(false) }));
   const withoutOverlay = await createGenerateHooksResponse({
+    reserveAttempt: async () => true,
     body: generateBody,
     apiKeys: ['overlay-key'],
   });
@@ -330,6 +346,19 @@ try {
     'Hooks without overlay fields still succeed',
   );
   assert.equal(withoutOverlay.payload.hooks[0].on_screen_text, undefined);
+  let attempts = 0;
+  let modelCalls = 0;
+  globalThis.fetch = async () => {
+    modelCalls += 1;
+    return success('malformed');
+  };
+  const blockedRetry = await createGenerateHooksResponse({
+    reserveAttempt: async () => ++attempts === 1,
+    body: generateBody,
+    apiKeys: ['retry-key'],
+  });
+  assert.equal(blockedRetry.status, 429);
+  assert.equal(modelCalls, 1, 'A parse retry needs another site reservation');
 } finally {
   globalThis.fetch = originalFetch;
   Object.assign(console, originalConsole);
@@ -384,6 +413,7 @@ try {
   };
   const events = [];
   const streamed = await createGenerateHooksResponse({
+    reserveAttempt: async () => true,
     body: generateBody,
     apiKeys: ['stream-key'],
     onEvent: (event) => events.push(event),
