@@ -3,6 +3,7 @@ import type { ServerResponse } from 'node:http';
 import {
   createGenerateHooksResponse,
   type GenerateHooksHandlerOptions,
+  type HandlerResult,
 } from './hookGeneration.js';
 
 export const hookStreamContentType = 'application/x-ndjson';
@@ -14,15 +15,12 @@ export const wantsHookStream = (
     hookStreamContentType,
   );
 
-/**
- * Writes one JSON object per line: `hook` and `reset` events while the model is
- * generating, then a final `result` line carrying the usual status and payload.
- * Resolves with that final status, since the HTTP status is already 200.
- */
+/** Send previews immediately, leaving the final result to withQuota so
+ * a failed generation is refunded before the stream ends. */
 export const streamGenerateHooks = async (
   response: ServerResponse,
   options: Omit<GenerateHooksHandlerOptions, 'onEvent'>,
-): Promise<number> => {
+): Promise<HandlerResult<unknown> & { streamed: true }> => {
   response.statusCode = 200;
   response.setHeader('Content-Type', `${hookStreamContentType}; charset=utf-8`);
   response.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -37,7 +35,5 @@ export const streamGenerateHooks = async (
     onEvent: writeLine,
   });
 
-  writeLine({ type: 'result', status: result.status, payload: result.payload });
-  response.end();
-  return result.status;
+  return { ...result, streamed: true };
 };
