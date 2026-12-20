@@ -93,7 +93,10 @@ const run = async () => {
   assert.equal((await read(tomorrow)).generate.used, 1);
   await next.release(502);
   assert.equal((await read(tomorrow)).generate.used, 0);
-  assert.equal((await reserve('expand', visitor2, opts(tomorrow))).code, 'busy');
+  assert.equal(
+    (await reserve('expand', visitor2, opts(tomorrow))).code,
+    'busy',
+  );
   const day = new Date(now).toISOString().slice(0, 10);
   const [ttl] = await upstashPipeline(config, [['TTL', scoped('hl:g:' + day)]]);
   assert.ok(ttl > 0 && ttl <= 172800, 'Redis counters must expire');
