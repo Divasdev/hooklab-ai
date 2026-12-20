@@ -9,9 +9,8 @@ import {
   type Tone,
 } from '../types/hooks.js';
 import {
-  AllKeysExhaustedError,
+  ModelLimitError,
   callGeminiWithRotation,
-  quotaExhaustedMessage,
   defaultGeminiModel,
   extractJSON,
   GeminiApiError,
@@ -19,6 +18,7 @@ import {
 } from './hookGeneration.js';
 
 export interface ExpandHookHandlerOptions {
+  reserveAttempt: () => Promise<boolean>;
   apiKeys: string[];
   body: unknown;
   model?: string;
@@ -205,6 +205,7 @@ Outline the rest of the video after the chosen hook. Keep the outline under 60 s
 
 export const createExpandHookResponse = async ({
   apiKeys,
+  reserveAttempt,
   body,
   model = defaultGeminiModel,
 }: ExpandHookHandlerOptions): Promise<HandlerResult<ExpandHookResponse>> => {
@@ -231,6 +232,7 @@ export const createExpandHookResponse = async ({
       model,
       buildExpansionSystemPrompt(request),
       buildExpansionUserPrompt(request),
+      { reserveAttempt },
     );
     const expansion = text ? parseExpansionPayload(text) : null;
 
@@ -245,15 +247,7 @@ export const createExpandHookResponse = async ({
     expansion.outline.hook_recap = request.hook;
     return { status: 200, payload: expansion };
   } catch (err) {
-    if (err instanceof AllKeysExhaustedError) {
-      return {
-        status: 429,
-        payload: {
-          error: quotaExhaustedMessage,
-          code: 'busy',
-        },
-      };
-    }
+    if (err instanceof ModelLimitError) return err.toResult();
     if (err instanceof GeminiApiError) {
       console.error(
         `[HookLab] Returning expand Gemini error to client. status=${err.status}`,
