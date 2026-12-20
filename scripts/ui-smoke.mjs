@@ -66,9 +66,9 @@ try {
     const accountStatus = (pro) => ({
       plan: pro ? 'pro' : 'free',
       usage: {
-        generate: { used: pro ? 0 : generateCalls, limit: pro ? 100 : 10 },
-        rewrite: { used: 0, limit: pro ? 200 : 20 },
-        expand: { used: 0, limit: pro ? 100 : 10 },
+        generate: { used: pro ? 0 : generateCalls, limit: pro ? 100 : 3 },
+        rewrite: { used: 0, limit: pro ? 200 : 5 },
+        expand: { used: 0, limit: pro ? 100 : 2 },
       },
       resetAt,
       waitlistOpen: true,
@@ -101,8 +101,8 @@ try {
             usage: {
               action: 'generate',
               plan: 'free',
-              used: 10,
-              limit: 10,
+              used: 3,
+              limit: 3,
               resetAt,
             },
           },
@@ -158,7 +158,7 @@ try {
             action: 'generate',
             plan: pro ? 'pro' : 'free',
             used: generateCalls,
-            limit: pro ? 100 : 10,
+            limit: pro ? 100 : 3,
             resetAt,
           }),
         },
@@ -208,14 +208,14 @@ try {
     await page.waitForURL(/\/app$/);
     await cards.first().waitFor();
     assert.equal(generateCalls, 1, 'The idea from the home page runs once');
-    await page.getByText('9 of 10 free cuts left today').waitFor();
+    await page.getByText('2 of 3 free cuts left today').waitFor();
 
     // Daily limit: results stay, the button locks, and a Pro key unlocks it.
     limitReached = true;
     await page
       .getByRole('button', { name: 'Cut 10 Hooks', exact: true })
       .click();
-    await page.getByText("That's today's 10 free cuts.").waitFor();
+    await page.getByText("That's today's 3 free cuts.").waitFor();
     assert.equal(await cards.count(), 10, 'Hitting the limit keeps the hooks');
     assert.equal(
       await page
