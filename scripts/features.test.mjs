@@ -110,8 +110,10 @@ try {
       apiKeys: ['private-test-key'],
       ...overrides,
     });
-  globalThis.fetch = async () => {
+  let sentBody;
+  globalThis.fetch = async (_url, init) => {
     calls++;
+    sentBody = JSON.parse(init.body);
     return success('```json\n' + JSON.stringify({ outline }) + '\n```');
   };
   assert.equal(
@@ -124,6 +126,13 @@ try {
   assert.equal(result.status, 200);
   assert.equal(result.payload.outline.hook_recap, body.hook);
   assert.equal(result.payload.outline.beats.length, 4);
+  const { beats } =
+    sentBody.generationConfig.responseSchema.properties.outline.properties;
+  assert.deepEqual(
+    [beats.minItems, beats.maxItems],
+    [4, 6],
+    'Gemini is held to the beat count the parser accepts',
+  );
   globalThis.fetch = async () =>
     success(
       JSON.stringify({
@@ -153,7 +162,9 @@ try {
   assert.equal(blockedRotation.status, 429);
   assert.equal(rotationCalls, 1, 'Rotating keys cannot bypass the site budget');
   const unavailable = await invoke({
-    reserveAttempt: async () => { throw new Error('Redis unavailable'); },
+    reserveAttempt: async () => {
+      throw new Error('Redis unavailable');
+    },
   });
   assert.equal(unavailable.status, 503);
   assert.equal(rotationCalls, 1);
