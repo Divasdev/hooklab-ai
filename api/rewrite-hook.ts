@@ -4,7 +4,6 @@ import {
   acceptMethod,
   getApiKeys,
   getGeminiModel,
-  sendJson,
   withQuota,
 } from '../src/server/http.js';
 import { createRewriteHookResponse } from '../src/server/hookGeneration.js';
@@ -15,14 +14,12 @@ export default async function handler(
 ): Promise<void> {
   if (!acceptMethod(request, response, ['POST'])) return;
 
-  await withQuota('rewrite', request, response, async () => {
-    const result = await createRewriteHookResponse({
+  await withQuota('rewrite', request, response, async (reserveAttempt) => {
+    return createRewriteHookResponse({
       apiKeys: getApiKeys(),
+      reserveAttempt,
       body: request.body as unknown,
       model: getGeminiModel(),
     });
-
-    sendJson(response, result.status, result.payload);
-    return result.status;
   });
 }
