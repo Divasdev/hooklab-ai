@@ -70,7 +70,8 @@ export interface HandlerResult<TPayload> {
 }
 
 export const defaultGeminiModel = 'gemini-2.5-flash';
-export const quotaUnavailableMessage = "We couldn't check your allowance. Please try again shortly.";
+export const quotaUnavailableMessage =
+  "We couldn't check your allowance. Please try again shortly.";
 export const quotaExhaustedMessage =
   'HookLab is at its AI usage limit right now. Please try again in a few minutes.';
 // A full reply takes ~10s; a stream silent for 8s has stalled and is retried.
