@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { MeteredAction } from '../types/plans.js';
-import { defaultGeminiModel } from './hookGeneration.js';
+import { defaultGeminiModel, quotaUnavailableMessage } from './hookGeneration.js';
 import { reserve, resolveVisitor, type Visitor } from './limits.js';
 
 type Env = Record<string, string | undefined>;
@@ -110,18 +110,26 @@ export const acceptMethod = (
   return true;
 };
 
-/**
- * Reserves one unit of the visitor's allowance, runs the request, and refunds
- * the unit when the request fails. `respond` writes the response itself and
- * returns the status it sent.
- */
+export const quotaUnavailable = (response: ServerResponse): void => {
+  console.warn('[HookLab] Shared usage counters unavailable.');
+  response.setHeader('Retry-After', '30');
+  sendJson(response, 503, {
+    error: quotaUnavailableMessage,
+  });
+};
+
+/** Settle the reservation before ending the HTTP response. A serverless
+ * instance may be frozen as soon as the last byte is sent. */
 export const withQuota = async (
   action: MeteredAction,
   request: IncomingMessage,
   response: ServerResponse,
-  respond: () => Promise<number>,
+  run: (reserveAttempt: () => Promise<boolean>) => Promise<{ status: number; payload: unknown; streamed?: boolean }>,
 ): Promise<void> => {
-  const reservation = await reserve(action, getVisitor(request));
+  const reservation = await reserve(action, getVisitor(request)).catch(
+    () => null,
+  );
+  if (!reservation) return quotaUnavailable(response);
 
   if (!reservation.ok) {
     sendJson(response, 429, {
@@ -134,10 +142,29 @@ export const withQuota = async (
 
   response.setHeader(usageHeader, JSON.stringify(reservation.usage));
 
-  let status = 500;
+  let result: Awaited<ReturnType<typeof run>> | undefined;
   try {
-    status = await respond();
+    result = await run(reservation.reserveAttempt);
   } finally {
-    await reservation.release(status);
+    await reservation.release(result?.status ?? 500).catch(() => {
+      // A lost reply could mean the refund succeeded. Never retry a decrement.
+      console.warn('[HookLab] Could not confirm quota refund.');
+    });
+  }
+
+  if (!response.headersSent) {
+    if (result.status >= 400) response.removeHeader(usageHeader);
+    if (result.status === 503) response.setHeader('Retry-After', '30');
+  }
+  if (result.streamed) {
+    response.end(
+      JSON.stringify({
+        type: 'result',
+        status: result.status,
+        payload: result.payload,
+      }) + '\n',
+    );
+  } else {
+    sendJson(response, result.status, result.payload);
   }
 };
