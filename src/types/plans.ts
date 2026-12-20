@@ -9,7 +9,7 @@ export type MeteredAction = (typeof meteredActions)[number];
  * never promise more than the server allows.
  */
 export const planLimits: Record<Plan, Record<MeteredAction, number>> = {
-  free: { generate: 10, rewrite: 20, expand: 10 },
+  free: { generate: 3, rewrite: 5, expand: 2 },
   pro: { generate: 100, rewrite: 200, expand: 100 },
 };
 
