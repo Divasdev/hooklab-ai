@@ -1,7 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { MeteredAction } from '../types/plans.js';
-import { defaultGeminiModel, quotaUnavailableMessage } from './hookGeneration.js';
+import {
+  defaultGeminiModel,
+  quotaUnavailableMessage,
+} from './hookGeneration.js';
 import { reserve, resolveVisitor, type Visitor } from './limits.js';
 
 type Env = Record<string, string | undefined>;
@@ -124,7 +127,9 @@ export const withQuota = async (
   action: MeteredAction,
   request: IncomingMessage,
   response: ServerResponse,
-  run: (reserveAttempt: () => Promise<boolean>) => Promise<{ status: number; payload: unknown; streamed?: boolean }>,
+  run: (
+    reserveAttempt: () => Promise<boolean>,
+  ) => Promise<{ status: number; payload: unknown; streamed?: boolean }>,
 ): Promise<void> => {
   const reservation = await reserve(action, getVisitor(request)).catch(
     () => null,
