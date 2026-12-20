@@ -251,6 +251,13 @@ const postJson = (
 };
 
 const throwApiError = (status: number, payload: unknown): never => {
+  if (status === 503) {
+    throw new HookLabApiError(
+      "We couldn't check your allowance. Please try again shortly.",
+      status,
+    );
+  }
+
   if (status === 429) {
     const code = isRecord(payload) ? payload.code : undefined;
     const usage = isRecord(payload) ? payload.usage : undefined;
