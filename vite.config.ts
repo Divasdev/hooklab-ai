@@ -78,24 +78,23 @@ const localApiPlugin = (envApiKeys: string[], geminiModel: string): Plugin => ({
       }
 
       const action = meteredRoutes[path];
+      await withQuota(action, request, response, async (reserveAttempt) => {
       const options = {
+        reserveAttempt,
         apiKeys: envApiKeys.length > 0 ? envApiKeys : getApiKeys(),
         body,
         model: geminiModel,
       };
 
-      await withQuota(action, request, response, async () => {
         if (action === 'generate' && wantsHookStream(request.headers.accept)) {
           return streamGenerateHooks(response, options);
         }
 
-        const result = await (action === 'generate'
+        return action === 'generate'
           ? createGenerateHooksResponse(options)
           : action === 'rewrite'
             ? createRewriteHookResponse(options)
-            : createExpandHookResponse(options));
-        sendJson(response, result.status, result.payload);
-        return result.status;
+            : createExpandHookResponse(options);
       });
     };
 
@@ -125,6 +124,7 @@ const serverEnvKeys = [
   'LICENSE_SECRET',
   'REVOKED_LICENSE_IDS',
   'DAILY_REQUEST_BUDGET',
+  'PRO_WAITLIST_ENABLED',
   'UPSTASH_REDIS_REST_URL',
   'UPSTASH_REDIS_REST_TOKEN',
   'KV_REST_API_URL',
