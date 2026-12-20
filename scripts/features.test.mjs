@@ -133,6 +133,15 @@ try {
     [4, 6],
     'Gemini is held to the beat count the parser accepts',
   );
+  assert.deepEqual(sentBody.generationConfig.thinkingConfig, {
+    thinkingLevel: 'minimal',
+  });
+  await invoke({ model: 'gemini-2.5-flash' });
+  assert.deepEqual(
+    sentBody.generationConfig.thinkingConfig,
+    { thinkingBudget: 0 },
+    'Each model generation gets the thinking setting it accepts',
+  );
   globalThis.fetch = async () =>
     success(
       JSON.stringify({
