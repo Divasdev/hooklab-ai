@@ -67,23 +67,32 @@ If you prefer to decouple the frontend and backend, you must split the applicati
 
 Every AI request passes through `src/server/limits.ts` before it reaches Gemini:
 
-- **Per visitor, per day (UTC):** 10 cuts, 20 rewrites and 10 script outlines on
+- **Per visitor, per day (UTC):** 3 cuts, 5 rewrites and 2 script outlines on
   the free plan; 100 / 200 / 100 with a Pro key. The numbers live in
   `src/types/plans.ts` and the home page reads them from there.
 - **Per minute:** 8 requests for a free visitor, to stop scripts.
-- **Whole site, per day:** `DAILY_REQUEST_BUDGET` (default 1000). When it is
+- **Whole site, per day:** `DAILY_REQUEST_BUDGET` (default 1000) counts every
+  call to Gemini, including retries and switches to another key. When it is
   reached, visitors see a "try again later" message instead of your keys being
   drained. Set it below your daily Gemini quota.
-- A request that fails is not charged to the visitor.
+- A request that fails is not charged to the visitor, but any Gemini call it
+  made still counts towards the site budget.
 - A Gemini key that returns a rate-limit error rests for 30 seconds to 10
   minutes instead of being retried on every request.
 - The API only answers this site's own pages; other websites are refused.
 
-Without Upstash Redis these counters live in server memory, which Vercel resets
-whenever an instance restarts. For limits that hold, add the free Upstash Redis
-integration from the Vercel Marketplace (it sets `KV_REST_API_URL` and
-`KV_REST_API_TOKEN` for you) and redeploy. The same store opens the Pro
-waitlist; read it with `npm run waitlist`.
+**Production needs Upstash Redis.** Add the free integration from the Vercel
+Marketplace (it sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` for you) and
+redeploy. If Redis is missing or unreachable in production, AI requests return
+503 instead of running without limits. Local development and Vercel previews
+use in-memory counters when Redis is not set.
+
+`npm run test:redis` checks the limits against a real Upstash database. It needs
+the REST URL and write token in the environment, and only touches its own
+temporary counters.
+
+The Pro waitlist uses the same database but stays closed until you set
+`PRO_WAITLIST_ENABLED=true` and redeploy. Read it with `npm run waitlist`.
 
 ## Selling Pro
 
@@ -94,7 +103,7 @@ verify with one secret.
    `.env.local` and to the Vercel project.
 2. Create a payment link (Razorpay, Stripe, Gumroad or similar) and set
    `VITE_PRO_CHECKOUT_URL` and `VITE_PRO_PRICE`. Until then the Pro plan shows a
-   waitlist (with Upstash) or "not open yet".
+   waitlist (if you opened it) or "not open yet".
 3. When someone pays: `npm run license -- --days 31` and send them the key.
    They paste it under **Plan & Pro key** in the app.
 4. To cancel a key early, add its customer id to `REVOKED_LICENSE_IDS`.
