@@ -11,12 +11,15 @@ import {
   Mic,
   MoreHorizontal,
   RotateCcw,
+  Send,
+  ThumbsDown,
   Timer,
   Type,
   Wand2,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
+import { badHookReasons, type BadHookReason } from '../types/events';
 import type {
   HookResult,
   HookWindow,
@@ -25,6 +28,7 @@ import type {
 } from '../types/hooks';
 import { estimateSpeakSeconds, speakFit } from '../utils/speakTime';
 import { GradeBreakdown } from './GradeBreakdown';
+import { NumberWarning } from './NumberWarning';
 import { useHookActions } from '../hooks/useHookActions';
 import { Reveal } from './Reveal';
 import { RewriteChips } from './RewriteChips';
@@ -44,7 +48,17 @@ interface HookCardProps {
   onPractice: () => void;
   saved: boolean;
   onSave: () => void;
+  posted: boolean;
+  onPosted: () => void;
+  onBad: (reason: BadHookReason) => void;
 }
+
+const badReasonLabels: Record<BadHookReason, string> = {
+  off_topic: 'Off topic',
+  made_up: 'Made something up',
+  sounds_ai: 'Sounds like AI',
+  language: 'Language is off',
+};
 
 type Panel = 'rewrite' | 'more' | null;
 
@@ -68,12 +82,18 @@ export function HookCard({
   onPractice,
   saved,
   onSave,
+  posted,
+  onPosted,
+  onBad,
 }: HookCardProps) {
   const [contentVisible, setContentVisible] = useState(true);
   const [panel, setPanel] = useState<Panel>(null);
   // On phones only the best pick opens with its reasoning; ten full cards
   // make a very long scroll. Wider screens always show everything.
   const [detailsOpen, setDetailsOpen] = useState(hook.best_pick);
+  // Which wording was reported, so a rewrite can be reported again.
+  const [reportedText, setReportedText] = useState('');
+  const [askingReason, setAskingReason] = useState(false);
   const previousTextRef = useRef(hook.text);
   const panelId = useId();
   const actions = useHookActions({
@@ -149,6 +169,7 @@ export function HookCard({
         <h2 className="break-words font-display text-xl font-semibold leading-[1.15] text-primary sm:text-2xl sm:leading-[1.1]">
           {hook.text}
         </h2>
+        <NumberWarning numbers={hook.check_numbers} />
         <button
           type="button"
           aria-expanded={detailsOpen}
@@ -218,13 +239,7 @@ export function HookCard({
             ) : (
               <Copy size={16} aria-hidden="true" />
             )}
-            {actions.copied ? (
-              'Copied'
-            ) : (
-              <>
-                Copy<span className="hidden sm:inline">&nbsp;hook</span>
-              </>
-            )}
+            {actions.copied ? 'Copied' : 'Copy'}
           </button>
           <button
             type="button"
@@ -341,7 +356,63 @@ export function HookCard({
               )}
               {isExpanding ? 'Building outline…' : 'Turn into script outline'}
             </button>
+            <button
+              type="button"
+              className={`${menuButton} ${posted ? 'border-cyan/50 text-cyan' : ''}`}
+              aria-pressed={posted}
+              onClick={onPosted}
+            >
+              {posted ? (
+                <Check size={15} aria-hidden="true" />
+              ) : (
+                <Send size={15} aria-hidden="true" />
+              )}
+              I posted this
+            </button>
+            {reportedText === hook.text ? null : (
+              <button
+                type="button"
+                className={menuButton}
+                aria-expanded={askingReason}
+                onClick={() => setAskingReason((value) => !value)}
+              >
+                <ThumbsDown size={15} aria-hidden="true" />
+                Bad hook
+              </button>
+            )}
           </div>
+          {posted ? (
+            <p role="status" className="mt-2 text-xs leading-5 text-secondary">
+              Added to your results. Tell HookLab how it did in a couple of
+              days, under Library.
+            </p>
+          ) : null}
+          {reportedText === hook.text ? (
+            <p role="status" className="mt-2 text-xs leading-5 text-secondary">
+              Thanks, that's counted. Only the reason is sent, never the hook.
+            </p>
+          ) : askingReason ? (
+            <div
+              role="group"
+              aria-label="What is wrong with this hook?"
+              className="mt-3 flex flex-wrap gap-2"
+            >
+              {badHookReasons.map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  className="min-h-11 rounded-full border border-white/10 px-3.5 text-sm text-secondary transition hover:border-cyan/50 hover:text-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
+                  onClick={() => {
+                    setReportedText(hook.text);
+                    setAskingReason(false);
+                    onBad(reason);
+                  }}
+                >
+                  {badReasonLabels[reason]}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </Reveal>
 
         {canUndo && panel !== 'rewrite' ? (

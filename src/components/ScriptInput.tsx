@@ -24,7 +24,7 @@ const roastPlaceholders: Record<HookLanguage, string> = {
 
 const labels: Record<Mode, string> = {
   generate: 'Your script',
-  roast: 'Your Hook',
+  roast: 'Your hook',
   compare: 'Hook A',
 };
 
@@ -45,7 +45,7 @@ export function ScriptInput({
     return (
       <div className="grid gap-3 sm:grid-cols-2 md:gap-4">
         <label className="block">
-          <span className="mb-2 block text-xs font-medium text-muted">
+          <span className="mb-2 block text-xs font-medium text-secondary">
             {labels.compare}
           </span>
           <textarea
@@ -55,11 +55,11 @@ export function ScriptInput({
             placeholder={placeholder}
             minLength={minLength}
             rows={6}
-            className="min-h-[132px] w-full resize-y rounded-md border border-white/10 border-t-2 border-t-cyan bg-surface px-4 py-4 font-mono text-sm leading-6 text-primary shadow-panel outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:min-h-[160px] md:px-5 md:py-5 md:leading-7"
+            className="min-h-[132px] w-full resize-y rounded-md border border-white/10 border-t-2 border-t-cyan bg-surface px-4 py-4 text-base leading-7 text-primary shadow-panel outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:min-h-[160px] md:px-5 md:py-5"
           />
         </label>
         <label className="block">
-          <span className="mb-2 block text-xs font-medium text-muted">
+          <span className="mb-2 block text-xs font-medium text-secondary">
             Hook B
           </span>
           <textarea
@@ -69,7 +69,7 @@ export function ScriptInput({
             placeholder={placeholder}
             minLength={minLength}
             rows={6}
-            className="min-h-[132px] w-full resize-y rounded-md border border-white/10 border-t-2 border-t-cyan bg-surface px-4 py-4 font-mono text-sm leading-6 text-primary shadow-panel outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:min-h-[160px] md:px-5 md:py-5 md:leading-7"
+            className="min-h-[132px] w-full resize-y rounded-md border border-white/10 border-t-2 border-t-cyan bg-surface px-4 py-4 text-base leading-7 text-primary shadow-panel outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:min-h-[160px] md:px-5 md:py-5"
           />
         </label>
       </div>
@@ -77,28 +77,30 @@ export function ScriptInput({
   }
 
   return (
-    <label className="block">
-      <span className="mb-2 block text-xs font-medium text-muted">
-        {labels[mode]}
-      </span>
-      <textarea
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        minLength={minLength}
-        rows={mode === 'roast' ? 4 : 5}
-        className={`w-full resize-y rounded-md border border-white/10 border-t-2 bg-surface px-4 py-4 font-mono text-sm leading-6 text-primary shadow-panel outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:px-5 md:py-5 md:leading-7 ${
-          mode === 'roast'
-            ? 'min-h-[112px] border-t-red focus:border-t-red md:min-h-[120px]'
-            : 'min-h-[160px] border-t-amber focus:border-t-amber md:min-h-[160px]'
-        }`}
-      />
+    <div>
+      <label className="block">
+        <span className="mb-2 block text-xs font-medium text-secondary">
+          {labels[mode]}
+        </span>
+        <textarea
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={placeholder}
+          minLength={minLength}
+          rows={mode === 'roast' ? 4 : 5}
+          className={`w-full resize-y rounded-md border border-white/10 border-t-2 bg-surface px-4 py-4 text-base leading-7 text-primary shadow-panel outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:cursor-not-allowed disabled:opacity-70 md:px-5 md:py-5 ${
+            mode === 'roast'
+              ? 'min-h-[112px] border-t-red focus:border-t-red md:min-h-[120px]'
+              : 'min-h-[160px] border-t-amber focus:border-t-amber md:min-h-[160px]'
+          }`}
+        />
+      </label>
       {value.trim().length > 0 && (
-        <span className="mt-1 block text-right font-mono text-[11px] text-muted">
-          {value.trim().length} chars
+        <span className="mt-1 block text-right text-xs tabular-nums text-secondary">
+          {value.trim().length} of 3000
         </span>
       )}
-    </label>
+    </div>
   );
 }

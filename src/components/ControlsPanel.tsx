@@ -13,6 +13,7 @@ import {
   type Intensity,
   type Tone,
 } from '../types/hooks';
+import { ChoiceGroup } from './ChoiceGroup';
 import { Reveal } from './Reveal';
 
 interface ControlsPanelProps {
@@ -22,6 +23,8 @@ interface ControlsPanelProps {
   language: HookLanguage;
   hookWindow: HookWindow;
   niche: string;
+  /** From the creator's profile; used when the field is left empty. */
+  profileNiche?: string;
   disabled?: boolean;
   onToneChange: (tone: Tone) => void;
   onAudienceChange: (audience: Audience) => void;
@@ -31,51 +34,6 @@ interface ControlsPanelProps {
   onNicheChange: (niche: string) => void;
 }
 
-interface SegmentGroupProps<TValue extends string | number> {
-  label: string;
-  values: readonly TValue[];
-  selectedValue: TValue;
-  disabled?: boolean;
-  formatValue?: (value: TValue) => string;
-  onChange: (value: TValue) => void;
-}
-
-function SegmentGroup<TValue extends string | number>({
-  label,
-  values,
-  selectedValue,
-  disabled = false,
-  formatValue,
-  onChange,
-}: SegmentGroupProps<TValue>) {
-  return (
-    <fieldset className="space-y-2" disabled={disabled}>
-      <legend className="text-xs font-medium text-muted">{label}</legend>
-      <div className="flex flex-wrap gap-2">
-        {values.map((value) => {
-          const isSelected = value === selectedValue;
-
-          return (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={isSelected}
-              onClick={() => onChange(value)}
-              className={`min-h-11 rounded-full border px-3.5 text-sm transition active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber disabled:cursor-not-allowed disabled:opacity-60 ${
-                isSelected
-                  ? 'border-amber bg-amber font-semibold text-bg'
-                  : 'border-white/10 text-secondary hover:border-cyan/50 hover:text-cyan'
-              }`}
-            >
-              {formatValue ? formatValue(value) : value}
-            </button>
-          );
-        })}
-      </div>
-    </fieldset>
-  );
-}
-
 export function ControlsPanel({
   tone,
   audience,
@@ -83,6 +41,7 @@ export function ControlsPanel({
   language,
   hookWindow,
   niche,
+  profileNiche = '',
   disabled = false,
   onToneChange,
   onAudienceChange,
@@ -113,7 +72,9 @@ export function ControlsPanel({
             Fine-tune
           </span>
           <span className="block truncate text-xs text-muted">
-            {niche.trim() ? `${niche.trim()} · ` : ''}
+            {niche.trim() || profileNiche
+              ? `${niche.trim() || profileNiche} · `
+              : ''}
             {tone} · {audience} · {intensity} · {language} · {hookWindow} sec
           </span>
         </span>
@@ -127,7 +88,8 @@ export function ControlsPanel({
         <div className="grid gap-4 border-t border-white/10 px-4 pb-4 pt-4 sm:grid-cols-2">
           <label className="block sm:col-span-2">
             <span className="mb-2 block text-xs font-medium text-muted">
-              Your niche <span className="font-normal">(optional)</span>
+              Niche for this video{' '}
+              <span className="font-normal">(optional)</span>
             </span>
             <input
               type="text"
@@ -135,39 +97,39 @@ export function ControlsPanel({
               maxLength={60}
               disabled={disabled}
               onChange={(event) => onNicheChange(event.target.value)}
-              placeholder="e.g. home cooking, UPSC prep, indie SaaS"
+              placeholder={profileNiche || 'e.g. home cooking, UPSC prep'}
               className="min-h-11 w-full rounded-md border border-white/10 bg-bg/60 px-3 text-sm text-primary outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:opacity-60"
             />
           </label>
-          <SegmentGroup
+          <ChoiceGroup
             label="Tone"
             values={tones}
             selectedValue={tone}
             disabled={disabled}
             onChange={onToneChange}
           />
-          <SegmentGroup
+          <ChoiceGroup
             label="Audience"
             values={audiences}
             selectedValue={audience}
             disabled={disabled}
             onChange={onAudienceChange}
           />
-          <SegmentGroup
+          <ChoiceGroup
             label="Intensity"
             values={intensities}
             selectedValue={intensity}
             disabled={disabled}
             onChange={onIntensityChange}
           />
-          <SegmentGroup
+          <ChoiceGroup
             label="Language"
             values={languages}
             selectedValue={language}
             disabled={disabled}
             onChange={onLanguageChange}
           />
-          <SegmentGroup
+          <ChoiceGroup
             label="Hook length"
             values={hookWindows}
             selectedValue={hookWindow}

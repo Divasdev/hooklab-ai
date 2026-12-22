@@ -7,9 +7,9 @@ interface ModeToggleProps {
 }
 
 const modeLabels: Record<Mode, string> = {
-  generate: 'Generate Hooks',
-  roast: 'Roast My Hook',
-  compare: 'Compare Hooks',
+  generate: 'Generate',
+  roast: 'Roast',
+  compare: 'Compare',
 };
 
 export function ModeToggle({
@@ -41,16 +41,10 @@ export function ModeToggle({
             className={`relative min-h-11 flex-1 rounded-md px-3 py-2 text-sm font-semibold transition active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber disabled:cursor-not-allowed disabled:opacity-60 ${
               isSelected
                 ? selectedClasses
-                : 'text-muted hover:bg-white/5 hover:text-cyan'
+                : 'text-secondary hover:bg-white/5 hover:text-cyan'
             }`}
           >
             {modeLabels[value]}
-            {value === 'roast' ? (
-              <span className="absolute -right-1 -top-2 grid h-5 w-5 place-items-center rounded-full border border-amber/40 bg-bg text-amber shadow-amber">
-                <span className="sr-only">Popular</span>
-                🔥
-              </span>
-            ) : null}
           </button>
         );
       })}
