@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 
 import {
   getAccountState,
+  getServerAccountState,
   refreshAccount,
   subscribeAccount,
   type AccountState,
@@ -9,7 +10,11 @@ import {
 
 /** Keep long-lived tabs in sync with the next UTC day and other tabs. */
 export function useAccount(): AccountState {
-  const state = useSyncExternalStore(subscribeAccount, getAccountState);
+  const state = useSyncExternalStore(
+    subscribeAccount,
+    getAccountState,
+    getServerAccountState,
+  );
 
   useEffect(() => {
     if (!getAccountState().status) void refreshAccount();

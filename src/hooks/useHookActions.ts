@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import type { Platform } from '../types/hooks';
 import { trackEvent } from '../utils/analytics';
+import { countEvent } from '../utils/appEvents';
 import { copyToClipboard } from '../utils/clipboard';
 import { downloadHookImage } from '../utils/shareCard';
 import { buildShareUrl } from '../utils/shareLink';
@@ -37,7 +38,10 @@ export function useHookActions({
     const ok = await copyToClipboard(text);
     setCopied(ok);
     setError(ok ? '' : 'Copy failed. Please try again.');
-    if (ok) trackEvent('hook_copied', { framework, platform });
+    if (ok) {
+      trackEvent('hook_copied', { framework, platform });
+      countEvent('hook_copied');
+    }
   };
 
   const share = async (): Promise<void> => {

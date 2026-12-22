@@ -8,6 +8,10 @@ import {
   type SavedHook,
 } from '../utils/savedHooks';
 import { trackEvent } from '../utils/analytics';
+import { createId } from '../utils/localStore';
+
+// Create and the Library can be open together; both follow the same list.
+const changedEvent = 'hooklab:saved-hooks';
 
 export function useSavedHooks() {
   const [savedHooks, setSavedHooks] = useState<SavedHook[]>([]);
@@ -29,7 +33,11 @@ export function useSavedHooks() {
       if (event.key === savedHooksKey || event.key === null) refresh();
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(changedEvent, refresh);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(changedEvent, refresh);
+    };
   }, []);
 
   const update = useCallback(
@@ -39,8 +47,7 @@ export function useSavedHooks() {
           parseSavedHooks(localStorage.getItem(savedHooksKey)),
         );
         localStorage.setItem(savedHooksKey, JSON.stringify(next));
-        setSavedHooks(next);
-        setError(null);
+        window.dispatchEvent(new Event(changedEvent));
       } catch (caught) {
         setError(
           caught instanceof Error && caught.message === 'Library full'
@@ -62,7 +69,7 @@ export function useSavedHooks() {
       trackEvent('hook_saved', { framework, platform });
       return [
         {
-          id: crypto.randomUUID(),
+          id: createId(),
           text,
           framework,
           platform,

@@ -138,31 +138,36 @@ export const faqs = [
   {
     question: 'Is it really free?',
     answer:
-      'Yes. You get a daily allowance without an account or a card. It resets every day at midnight UTC, which is 5:30 am in India.',
+      'Yes. You get a daily allowance without an account or a card. It resets every day at midnight UTC, which is 5:30 am in India. The weekly plan and My Voice are part of Pro.',
   },
   {
     question: 'Why not just ask ChatGPT?',
     answer:
-      'You can, and you will get a list of lines. HookLab gives you ten named hook frameworks at once, marks the strongest, adds the on-screen text and first shot for each, and checks whether the line can be said inside your five or eight second window.',
+      "You can, and for a one-off it works well. HookLab remembers what you make, so you don't explain yourself every time. Its ideas come with shots, its hooks are checked against five or eight seconds of speaking time, and it points out numbers you never gave it.",
+  },
+  {
+    question: 'Does it know what is trending today?',
+    answer:
+      "No, and it won't pretend to. Ideas come from what you make and what is happening around you, not from live trend data. Always check facts, dates and prices before you post.",
   },
   {
     question: 'Which languages does it write?',
     answer:
-      'English, Hinglish and Hindi. Pick the language under Fine-tune and paste your idea in whatever language you think in.',
+      'English, Hinglish and Hindi. Choose one when you start and change it whenever you like. You can type in any of them.',
   },
   {
     question: 'Do you keep my scripts?',
     answer:
-      "No. Your text is sent to Google's Gemini model to write the hooks and is not stored by HookLab. Your saved hooks and history stay in your browser, on your device.",
+      "No. Your text goes to an AI model (Google's Gemini) to get an answer, and HookLab doesn't store it. Your profile, ideas, hooks and results stay in your browser. You can save them to a backup file or delete them all on the You page.",
   },
   {
-    question: 'Will these hooks make my video go viral?',
+    question: 'Will this make my video go viral?',
     answer:
       'Nobody can promise that. A stronger opening gives a video a better chance of being watched, but the scores you see are AI estimates, not predictions of views or retention.',
   },
   {
     question: 'What happens when I reach the daily limit?',
     answer:
-      'You can still copy, save, practise and export everything you already made. New cuts come back when the allowance resets.',
+      'You can still copy, save, practise and export everything you already made. New ones come back when the allowance resets.',
   },
 ];
