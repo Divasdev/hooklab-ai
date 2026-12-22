@@ -190,7 +190,7 @@ export function Setup({ initialType, onDone, onCancel }: SetupProps) {
         onChange={setLanguage}
       />
       <fieldset>
-        <legend className="mb-2 text-xs font-medium text-secondary">
+        <legend className="mb-2 text-sm font-medium text-secondary">
           What matters most right now?
         </legend>
         <div className="grid gap-2 sm:grid-cols-2">

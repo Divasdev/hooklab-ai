@@ -1,16 +1,36 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 
 import { AppShell } from './components/AppShell';
+import { EmptyState } from './components/EmptyState';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { Notice } from './components/Notice';
+import { PageHeader } from './components/PageHeader';
+import { PageFallback } from './components/RouteHelpers';
+import { quietButton, textLink } from './components/styles';
+import { Skeleton } from './components/ui/Skeleton';
+import { Toaster } from './components/ui/Toaster';
+import {
+  isOpenAppPath,
+  projectPath,
+  readId,
+  studioPath,
+} from './config/routes';
+import { useProfile } from './hooks/useAccountData';
+import { useAccountSync } from './hooks/useAccountSync';
+import { useAuth } from './hooks/useAuth';
 import { useLocalStore } from './hooks/useLocalStore';
 import { usePageMeta } from './hooks/usePageMeta';
+import { getAccountId } from './lib/accountScope';
 import { Ask } from './pages/Ask';
 import { Create } from './pages/Create';
 import { LibraryPage } from './pages/Library';
@@ -18,9 +38,25 @@ import { PlanPage } from './pages/Plan';
 import { Setup } from './pages/Setup';
 import { Today } from './pages/Today';
 import { You } from './pages/You';
+import { QueryProvider } from './providers/QueryProvider';
 import { creatorTypes } from './types/creator';
+import type { ProjectFields } from './types/projects';
 import type { CreateHandoff } from './utils/handoff';
+import { signInPath } from './utils/returnPath';
 import { profileStore } from './utils/workspace';
+
+const loadWorkspace = () => import('./layouts/WorkspaceLayout');
+// Signed in already, so it will be needed: fetch it together with the account.
+if (getAccountId()) void loadWorkspace().catch(() => undefined);
+
+const WorkspaceLayout = lazy(loadWorkspace);
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Projects = lazy(() => import('./pages/Projects'));
+const ProjectDetail = lazy(() => import('./pages/ProjectDetail'));
+const ProjectDialog = lazy(() => import('./components/projects/ProjectDialog'));
+const CreatorProfile = lazy(() => import('./pages/CreatorProfile'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Onboarding = lazy(() => import('./pages/Onboarding'));
 
 const titles = {
   today: 'What to film today',
@@ -30,18 +66,47 @@ const titles = {
   library: 'Library',
   you: 'You',
   setup: 'What do you make?',
+  dashboard: 'Home',
+  projects: 'Projects',
+  project: 'Project',
+  creator: 'Creator DNA',
+  settings: 'Settings',
+  onboarding: 'Set up your workspace',
 } as const;
 type Page = keyof typeof titles;
 
-/** These keep their place, and finish running requests, while you look around. */
-const keptPages: readonly Page[] = ['today', 'create', 'ask', 'plan'];
+const openPages: readonly Page[] = [
+  'create',
+  'ask',
+  'plan',
+  'library',
+  'you',
+  'setup',
+];
+const accountPages: Record<string, Page> = {
+  '/dashboard': 'dashboard',
+  '/studio/hooks': 'create',
+  '/projects': 'projects',
+  '/creator-profile': 'creator',
+  '/settings': 'settings',
+  '/onboarding': 'onboarding',
+};
 
-const pageAt = (pathname: string): Page | undefined => {
-  const name = pathname.replace(/^\/app\/?/, '').replace(/\/$/, '');
-  if (name === '') return 'today';
-  return (Object.keys(titles) as Page[]).find(
-    (page) => page === name && page !== 'today',
-  );
+/** These keep their place, and finish running requests, while you look around. */
+const keptPages: readonly Page[] = [
+  'today',
+  'create',
+  'ask',
+  'plan',
+  'creator',
+];
+
+const pageAt = (address: string): Page | undefined => {
+  const pathname = address.replace(/(.)\/$/, '$1');
+  if (pathname === '/app') return 'today';
+  if (pathname in accountPages) return accountPages[pathname];
+  if (readId(pathname.replace('/projects/', ''))) return 'project';
+  return openPages.find((page) => pathname === `/app/${page}`);
 };
 
 /** Links made before Create had its own address: shared hooks, bookmarks. */
@@ -57,28 +122,71 @@ const returnPath = (state: unknown): string => {
     : '/app/you';
 };
 
-function App() {
+/** Where an account keeps what a guest finds on another page. */
+const accountAddress = (
+  page: Page | undefined,
+  pathname: string,
+  search: string,
+  hash: string,
+): string | null => {
+  if (page === 'create' && isOpenAppPath(pathname)) {
+    return `${studioPath()}${search}`;
+  }
+  if (page === 'setup') return '/creator-profile';
+  if (page === 'you') {
+    return hash === '#voice' || hash === '#profile'
+      ? `/creator-profile${hash === '#voice' ? '#my-voice' : ''}`
+      : `/settings${hash === '#look' ? '#appearance' : hash}`;
+  }
+  return null;
+};
+
+function PageLoading() {
+  return (
+    <div role="status">
+      <span className="sr-only">Loading</span>
+      <div aria-hidden="true">
+        <Skeleton className="h-8 w-52" />
+        <Skeleton className="mt-3 h-4 w-80 max-w-full" />
+        <Skeleton className="mt-10 h-4 w-full max-w-2xl" />
+        <Skeleton className="mt-3 h-4 w-3/4 max-w-xl" />
+      </div>
+    </div>
+  );
+}
+
+interface AppPagesProps {
+  hasAccount: boolean;
+  /** Said above every page, such as "you are working as a guest". */
+  notice?: ReactNode;
+}
+
+function AppPages({ hasAccount, notice }: AppPagesProps) {
   const location = useLocation();
-  const { pathname, search } = location;
+  const { pathname, search, hash } = location;
   const state: unknown = location.state;
   const navigate = useNavigate();
   const profile = useLocalStore(profileStore);
+  const account = useProfile().data;
   const page = pageAt(pathname);
   const [visited, setVisited] = useState<ReadonlySet<Page>>(new Set());
   const [handoff, setHandoff] = useState<CreateHandoff | null>(null);
   const [fetchIdeas, setFetchIdeas] = useState(false);
-  const scrollPositions = useRef<Partial<Record<Page, number>>>({});
+  const [newProject, setNewProject] = useState<Partial<ProjectFields> | null>(
+    null,
+  );
+  const scrollPositions = useRef<Partial<Record<string, number>>>({});
 
   if (page && keptPages.includes(page) && !visited.has(page)) {
     setVisited(new Set(visited).add(page));
   }
 
-  usePageMeta(`${page ? titles[page] : 'App'} – HookLab.AI`, '/app');
-
+  // Two projects are two places, everything else is one place per page.
+  const place = page === 'project' ? pathname : page;
   useLayoutEffect(() => {
-    if (!page) return;
+    if (!place) return;
     window.scrollTo({
-      top: scrollPositions.current[page] ?? 0,
+      top: scrollPositions.current[place] ?? 0,
       behavior: 'instant',
     });
     // The pressed control may be gone with its page; start from the new one.
@@ -87,29 +195,45 @@ function App() {
       document.getElementById('page')?.focus({ preventScroll: true });
     }
     const remember = (): void => {
-      scrollPositions.current[page] = window.scrollY;
+      scrollPositions.current[place] = window.scrollY;
     };
     window.addEventListener('scroll', remember, { passive: true });
     return () => window.removeEventListener('scroll', remember);
-  }, [page]);
+  }, [place]);
 
   const openCreate = useCallback(
     (next: CreateHandoff) => {
       scrollPositions.current.create = 0;
       setHandoff({ ...next });
-      void navigate('/app/create');
+      const projectId =
+        next.kind === 'write' ? next.project?.id : next.entry.projectId;
+      void navigate(hasAccount ? studioPath(projectId) : '/app/create');
     },
-    [navigate],
+    [navigate, hasAccount],
+  );
+  const openNewProject = useCallback(
+    (fields: Partial<ProjectFields> = {}) => setNewProject(fields),
+    [],
   );
   const ideasFetched = useCallback(() => setFetchIdeas(false), []);
 
-  if (!page) return <Navigate to="/app" replace />;
+  if (!page) {
+    const home = pathname.startsWith('/projects') ? '/projects' : '/app';
+    return <Navigate to={home} replace />;
+  }
   if (page === 'today' && isOldCreateLink(search)) {
     return <Navigate to={`/app/create${search}`} replace />;
   }
+  if (hasAccount) {
+    const address = accountAddress(page, pathname, search, hash);
+    if (address) return <Navigate to={address} replace />;
+    if (page === 'dashboard' && account && !account.onboardingCompleted) {
+      return <Navigate to="/onboarding" replace />;
+    }
+  }
 
-  const asksFirst =
-    !profile && (page === 'today' || page === 'ask' || page === 'plan');
+  const needsProfile = page === 'today' || page === 'ask' || page === 'plan';
+  const asksFirst = !profile && needsProfile;
   const wantedType = new URLSearchParams(search).get('type');
 
   const keep = (name: Page, content: ReactNode): ReactNode =>
@@ -118,10 +242,29 @@ function App() {
         <ErrorBoundary resetKey={pathname}>{content}</ErrorBoundary>
       </div>
     ) : null;
+  const show = (name: Page, content: ReactNode): ReactNode =>
+    page === name ? (
+      <ErrorBoundary key={place} resetKey={pathname}>
+        <Suspense fallback={<PageLoading />}>{content}</Suspense>
+      </ErrorBoundary>
+    ) : null;
 
-  return (
-    <AppShell>
-      {page === 'setup' || asksFirst ? (
+  const content = (
+    <>
+      <PageTitle page={page} />
+      {notice}
+      {asksFirst && hasAccount ? (
+        <>
+          <PageHeader title={titles[page]} />
+          <EmptyState
+            title="First, what do you make?"
+            action={{ to: '/creator-profile', label: 'Open Creator DNA' }}
+          >
+            Ideas, answers and weekly plans are written for your kind of videos.
+            Pick what you make in Creator DNA and this page starts working.
+          </EmptyState>
+        </>
+      ) : page === 'setup' || asksFirst ? (
         <ErrorBoundary resetKey={pathname}>
           <Setup
             initialType={creatorTypes.find((type) => type === wantedType)}
@@ -162,18 +305,180 @@ function App() {
       {profile
         ? keep('plan', <PlanPage profile={profile} onCreate={openCreate} />)
         : null}
-      {page === 'library' ? (
-        <ErrorBoundary resetKey={pathname}>
-          <LibraryPage onCreate={openCreate} />
-        </ErrorBoundary>
+      {show('library', <LibraryPage onCreate={openCreate} />)}
+      {show('you', <You />)}
+      {hasAccount ? (
+        <>
+          {show(
+            'dashboard',
+            <Dashboard onCreate={openCreate} onNewProject={openNewProject} />,
+          )}
+          {show('projects', <Projects onNewProject={openNewProject} />)}
+          {show(
+            'project',
+            <ProjectDetail
+              projectId={pathname.replace(/^\/projects\/|\/$/g, '')}
+              onCreate={openCreate}
+            />,
+          )}
+          {keep(
+            'creator',
+            <Suspense fallback={<PageLoading />}>
+              <CreatorProfile active={page === 'creator'} />
+            </Suspense>,
+          )}
+          {show('settings', <Settings />)}
+          {show('onboarding', <Onboarding onNewProject={openNewProject} />)}
+        </>
       ) : null}
-      {page === 'you' ? (
-        <ErrorBoundary resetKey={pathname}>
-          <You />
-        </ErrorBoundary>
+    </>
+  );
+
+  if (!hasAccount) return <AppShell>{content}</AppShell>;
+  return (
+    <WorkspaceLayout
+      // The setup steps are one task; the menu comes after them.
+      bare={page === 'onboarding'}
+      onNewProject={openNewProject}
+    >
+      {content}
+      {newProject ? (
+        <Suspense fallback={null}>
+          <ProjectDialog
+            initial={newProject}
+            onClose={() => setNewProject(null)}
+            onSaved={(project) => {
+              setNewProject(null);
+              void navigate(projectPath(project.id));
+            }}
+          />
+        </Suspense>
       ) : null}
-    </AppShell>
+    </WorkspaceLayout>
   );
 }
 
-export default App;
+/** Comes before the pages, so a page can still set a more exact title. */
+function PageTitle({ page }: { page: Page }) {
+  usePageMeta(`${titles[page]} – HookLab.AI`, '/app');
+  return null;
+}
+
+/** Waits for what the pages start from: Creator DNA and preferences. */
+function AccountPages() {
+  const synced = useAccountSync();
+  const { isPending } = useProfile();
+  return synced && !isPending ? <AppPages hasAccount /> : <PageFallback />;
+}
+
+function Unreachable({ onRetry }: { onRetry: () => Promise<void> }) {
+  const [trying, setTrying] = useState(false);
+  return (
+    <main className="grid min-h-screen place-items-center bg-bg px-5 text-primary">
+      <div role="alert" className="max-w-md">
+        <h1 className="font-display text-2xl font-semibold">
+          Your account can't be reached
+        </h1>
+        <p className="mt-2 text-sm leading-6 text-secondary">
+          Check your connection and try again. Your projects are safe. You can
+          also write hooks without your account meanwhile.
+        </p>
+        <div className="mt-5 flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            disabled={trying}
+            onClick={() => {
+              setTrying(true);
+              void onRetry().finally(() => setTrying(false));
+            }}
+            className={`${quietButton} border border-white/15 px-4 text-primary`}
+          >
+            {trying ? 'Trying…' : 'Try again'}
+          </button>
+          <Link to="/app" className={textLink}>
+            Use without your account
+          </Link>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/** Decides whose app this is, and sends people without a session to sign in. */
+function Gate() {
+  const { status, user, ended, connect } = useAuth();
+  const { pathname, search } = useLocation();
+  const isOpen = isOpenAppPath(pathname);
+  // True from being signed in until the next page after signing out.
+  const justLeft = useRef(false);
+  useEffect(() => {
+    if (user) justLeft.current = true;
+    else if (isOpen && status !== 'loading') justLeft.current = false;
+  }, [user, isOpen, status]);
+
+  if (status === 'loading') return <PageFallback />;
+  if (user) {
+    return (
+      <Suspense fallback={<PageFallback />}>
+        <AccountPages key={user.id} />
+      </Suspense>
+    );
+  }
+  if (!isOpen) {
+    if (status === 'unreachable') return <Unreachable onRetry={connect} />;
+    // The next person here should not be sent to the last one's project.
+    if (ended === 'left' && justLeft.current)
+      return <Navigate to="/app" replace />;
+    return (
+      <Navigate
+        to={signInPath(`${pathname}${search}`)}
+        state={{ expired: ended === 'expired' }}
+        replace
+      />
+    );
+  }
+
+  const notice =
+    status === 'unreachable' ? (
+      <Notice
+        action={
+          <button
+            type="button"
+            onClick={() => void connect()}
+            className={quietButton}
+          >
+            Try again
+          </button>
+        }
+      >
+        Your account can't be reached, so this is a separate copy without it.
+        What you make here stays in this browser.
+      </Notice>
+    ) : ended === 'expired' ? (
+      <Notice
+        action={
+          <Link to={signInPath(`${pathname}${search}`)} className={textLink}>
+            Sign in
+          </Link>
+        }
+      >
+        Your session ended, so this page no longer shows your account.
+      </Notice>
+    ) : null;
+  return (
+    <AppPages
+      key="guest"
+      hasAccount={false}
+      notice={notice ? <div className="mb-6">{notice}</div> : null}
+    />
+  );
+}
+
+export default function App() {
+  return (
+    <QueryProvider>
+      <Gate />
+      <Toaster />
+    </QueryProvider>
+  );
+}

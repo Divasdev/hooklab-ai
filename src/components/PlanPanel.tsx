@@ -65,7 +65,7 @@ export function PlanPanel() {
             </p>
           )}
         </div>
-        <dl className="mt-3 space-y-3">
+        <ul className="mt-3 space-y-3">
           {actions.map((action) => {
             const limit =
               status?.usage[action]?.limit ??
@@ -74,12 +74,12 @@ export function PlanPanel() {
             const used = count ?? 0;
 
             return (
-              <div key={action}>
-                <div className="flex justify-between text-sm">
-                  <dt className="text-secondary">{actionLabels[action]}</dt>
-                  <dd className="tabular-nums text-primary">
+              <li key={action}>
+                <div className="flex justify-between gap-3 text-sm">
+                  <span className="text-secondary">{actionLabels[action]}</span>
+                  <span className="tabular-nums text-primary">
                     {count ?? '–'} of {limit}
-                  </dd>
+                  </span>
                 </div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
                   <div
@@ -87,10 +87,10 @@ export function PlanPanel() {
                     style={{ width: `${Math.min(100, (used / limit) * 100)}%` }}
                   />
                 </div>
-              </div>
+              </li>
             );
           })}
-        </dl>
+        </ul>
         <p className="mt-3 text-xs leading-5 text-secondary">
           One cut is one run of Generate, Roast or Compare. Requests that fail
           are not counted.

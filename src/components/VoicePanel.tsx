@@ -58,9 +58,9 @@ export function VoicePanel() {
         Paste a few of your own scripts and HookLab learns how you talk: your
         words, your rhythm, what you never say. New hooks, ideas and answers
         then sound like you. This is part of Pro.{' '}
-        <a href="#plan" className={textLink}>
+        <Link to="/app/you#plan" className={textLink}>
           See what Pro adds
-        </a>
+        </Link>
       </p>
     );
   }
