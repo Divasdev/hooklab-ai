@@ -1,3 +1,5 @@
+import type { CreatorContext } from './creator.js';
+
 export const platforms = [
   'YouTube Shorts',
   'Instagram Reels',
@@ -11,6 +13,7 @@ export const tones = ['Punchy', 'Clean', 'Controversial', 'Story'] as const;
 export type Tone = (typeof tones)[number];
 
 export const audiences = [
+  'Everyone',
   'Beginners',
   'Creators',
   'Business',
@@ -86,6 +89,8 @@ export interface HookResult {
   on_screen_text?: string;
   /** First-frame shot direction; optional for older history entries. */
   visual?: string;
+  /** Numbers in the hook that are not in the creator's own text. */
+  check_numbers?: string[];
 }
 
 export interface RoastCritique {
@@ -106,6 +111,8 @@ export interface GenerateHooksRequest {
   mode: Mode;
   /** Free-text niche such as "home cooking"; sharpens wording beyond the preset audience. */
   niche?: string;
+  /** From the setup questions; sharpens hooks without changing the topic. */
+  creator?: CreatorContext;
 }
 
 export interface CompareAnalysis {
@@ -147,6 +154,7 @@ export interface RewriteHookRequest {
   direction: RewriteDirection;
   platform: Platform;
   hookWindow: HookWindow;
+  creator?: CreatorContext;
 }
 
 export interface RewriteHookResponse {
@@ -155,6 +163,7 @@ export interface RewriteHookResponse {
   scores: HookScores;
   on_screen_text?: string;
   visual?: string;
+  check_numbers?: string[];
 }
 
 export interface ScriptOutlineBeat {
@@ -176,6 +185,9 @@ export interface ExpandHookRequest {
   originalScript: string;
   tone: Tone;
   audience: Audience;
+  /** Older clients omit it; the outline then follows the hook's language. */
+  language?: HookLanguage;
+  creator?: CreatorContext;
 }
 
 export interface ExpandHookResponse {

@@ -35,7 +35,7 @@ export const defaultDraft: Draft = {
   hookB: '',
   platform: 'YouTube Shorts',
   tone: 'Punchy',
-  audience: 'Creators',
+  audience: 'Everyone',
   intensity: 'Sharp',
   language: 'English',
   hookWindow: 5,
@@ -47,18 +47,23 @@ const pick = <T>(allowed: readonly T[], value: unknown, fallback: T): T =>
   allowed.includes(value as T) ? (value as T) : fallback;
 
 // Each field falls back on its own, so one stale value never discards the script.
-export const parseDraft = (raw: string | null): Draft => {
-  if (!raw) return defaultDraft;
+export const parseDraft = (
+  raw: string | null,
+  /** Used where nothing valid was stored, e.g. the profile's platform. */
+  preferred: Partial<Draft> = {},
+): Draft => {
+  const fallback: Draft = { ...defaultDraft, ...preferred };
+  if (!raw) return fallback;
 
   let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
-    return defaultDraft;
+    return fallback;
   }
 
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return defaultDraft;
+    return fallback;
   }
 
   const record = value as Record<string, unknown>;
@@ -68,22 +73,22 @@ export const parseDraft = (raw: string | null): Draft => {
   return {
     script: text(record.script),
     hookB: text(record.hookB),
-    platform: pick(platforms, record.platform, defaultDraft.platform),
-    tone: pick(tones, record.tone, defaultDraft.tone),
-    audience: pick(audiences, record.audience, defaultDraft.audience),
-    intensity: pick(intensities, record.intensity, defaultDraft.intensity),
-    language: pick(languages, record.language, defaultDraft.language),
-    hookWindow: pick(hookWindows, record.hookWindow, defaultDraft.hookWindow),
-    mode: pick(modes, record.mode, defaultDraft.mode),
+    platform: pick(platforms, record.platform, fallback.platform),
+    tone: pick(tones, record.tone, fallback.tone),
+    audience: pick(audiences, record.audience, fallback.audience),
+    intensity: pick(intensities, record.intensity, fallback.intensity),
+    language: pick(languages, record.language, fallback.language),
+    hookWindow: pick(hookWindows, record.hookWindow, fallback.hookWindow),
+    mode: pick(modes, record.mode, fallback.mode),
     niche: text(record.niche).slice(0, 60),
   };
 };
 
-export const readDraft = (): Draft => {
+export const readDraft = (preferred: Partial<Draft> = {}): Draft => {
   try {
-    return parseDraft(window.localStorage.getItem(draftKey));
+    return parseDraft(window.localStorage.getItem(draftKey), preferred);
   } catch {
-    return defaultDraft;
+    return { ...defaultDraft, ...preferred };
   }
 };
 

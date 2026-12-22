@@ -1,17 +1,44 @@
 export type Plan = 'free' | 'pro';
 
-export const meteredActions = ['generate', 'rewrite', 'expand'] as const;
+export const meteredActions = [
+  'generate',
+  'rewrite',
+  'expand',
+  'ideas',
+  'ask',
+  'voice',
+  'plan',
+] as const;
 export type MeteredAction = (typeof meteredActions)[number];
 
 /**
  * Daily allowance per visitor. One "generate" is one run of Generate, Roast or
  * Compare. The home page and the app read these numbers too, so the copy can
- * never promise more than the server allows.
+ * never promise more than the server allows. A limit of 0 means Pro only.
  */
 export const planLimits: Record<Plan, Record<MeteredAction, number>> = {
-  free: { generate: 3, rewrite: 5, expand: 2 },
-  pro: { generate: 100, rewrite: 200, expand: 100 },
+  free: {
+    generate: 3,
+    rewrite: 5,
+    expand: 2,
+    ideas: 3,
+    ask: 15,
+    voice: 0,
+    plan: 0,
+  },
+  pro: {
+    generate: 100,
+    rewrite: 200,
+    expand: 100,
+    ideas: 40,
+    ask: 200,
+    voice: 10,
+    plan: 10,
+  },
 };
+
+export const isProOnly = (action: MeteredAction): boolean =>
+  planLimits.free[action] === 0;
 
 export interface ActionUsage {
   used: number;
@@ -41,7 +68,10 @@ export interface AccountStatus {
 /**
  * Why a request was turned away:
  * - `daily_limit`: this visitor used today's allowance.
+ * - `shared_network`: many free visitors on one connection used theirs.
  * - `slow_down`: too many requests in one minute.
  * - `busy`: the whole service reached its daily or upstream AI limit.
+ * - `pro_only`: the feature needs a Pro key.
  */
-export type LimitCode = 'daily_limit' | 'slow_down' | 'busy';
+export type LimitCode =
+  'daily_limit' | 'shared_network' | 'slow_down' | 'busy' | 'pro_only';
