@@ -21,12 +21,14 @@ import {
   type VideoIdea,
 } from '../types/studio';
 import { getAccountState } from './account';
+import { dnaStore } from './creatorDna';
 import { addDays, isDay, toDay } from './dates';
 import { createId, createLocalStore } from './localStore';
 
 /**
  * Everything the creator builds up: who they are, their ideas, chat, week and
- * results. It is kept in this browser only. Stored data can be old, edited or
+ * results. It is kept in this browser, apart
+ * from what an account saves (see services/). Stored data can be old, edited or
  * from a backup, so each reader keeps what is valid and drops the rest.
  */
 type Fields = Record<string, unknown>;
@@ -459,15 +461,20 @@ export const frameworkRecords = (posted: PostedHook[]): FrameworkRecord[] => {
 
 // --- What is sent with a request ----------------------------------------------
 
-/** Voice and past winners only leave the browser when Pro will use them. */
+/**
+ * Voice and past winners only leave the browser when Pro will use them. Creator
+ * DNA is there for people with an account, and only the parts a prompt can use.
+ */
 export const buildCreatorContext = (): CreatorContext | undefined => {
   const profile = profileStore.get();
   if (!profile) return undefined;
-  if (getAccountState().status?.plan !== 'pro') return { profile };
+  const dna = dnaStore.get();
+  const basics = { profile, ...(dna ? { dna } : {}) };
+  if (getAccountState().status?.plan !== 'pro') return basics;
   const voice = voiceStore.get();
   const winners = pickWinners(resultsStore.get()).map((item) => item.text);
   return {
-    profile,
+    ...basics,
     ...(voice ? { voice } : {}),
     ...(winners.length > 0 ? { winners } : {}),
   };
