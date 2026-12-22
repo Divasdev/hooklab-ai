@@ -1,21 +1,14 @@
-import {
-  ArrowRight,
-  Check,
-  ChevronDown,
-  Flame,
-  PencilLine,
-  Scissors,
-} from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Flame, Scissors } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 
+import { Hero } from '../components/landing/Hero';
 import { HookStrip } from '../components/landing/HookStrip';
 import { ProOffer } from '../components/ProOffer';
 import { SiteFooter } from '../components/SiteFooter';
 import { SiteHeader } from '../components/SiteHeader';
 import { homeMeta } from '../config/pages';
 import { site } from '../config/site';
-import { creatorLabels } from '../data/creators';
 import {
   compareSample,
   demoHooks,
@@ -23,10 +16,8 @@ import {
   languageLabels,
   roastSample,
 } from '../data/landingDemo';
-import { niches } from '../data/niches';
 import { proPoints } from '../data/plans';
 import { usePageMeta } from '../hooks/usePageMeta';
-import type { CreatorType } from '../types/creator';
 import { languages } from '../types/hooks';
 import { planLimits } from '../types/plans';
 import { trackEvent } from '../utils/analytics';
@@ -38,25 +29,9 @@ const free = planLimits.free;
 
 const primaryButton =
   'inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-amber px-6 text-base font-semibold text-bg transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber';
-const typeChip =
-  'inline-flex min-h-12 items-center rounded-full border border-white/20 px-4 text-base text-primary transition hover:border-amber hover:text-amber focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber';
 const sectionHeading =
   'text-balance font-display text-[clamp(1.9rem,4.4vw,3.1rem)] font-semibold leading-[1.04] tracking-[-0.02em] text-primary';
 const container = 'mx-auto w-full max-w-[1200px] px-5 sm:px-8';
-
-const exampleIdea = niches[0].ideas[0];
-
-const heroTypes: CreatorType[] = [
-  'travel',
-  'food',
-  'fitness',
-  'education',
-  'finance',
-  'tech',
-  'beauty',
-  'gaming',
-  'business',
-];
 
 const steps = [
   {
@@ -178,91 +153,9 @@ export default function Landing() {
       </SiteHeader>
 
       <main id="main">
-        <section
+        <Hero
           className={`${container} grid items-center gap-x-14 gap-y-12 pb-16 pt-10 sm:pt-14 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:pb-24 lg:pt-20`}
-        >
-          <div className="min-w-0">
-            <h1 className="text-balance font-display text-[clamp(2.75rem,9.5vw,5.25rem)] font-semibold leading-[0.95] tracking-[-0.03em]">
-              Know what to film <span className="text-amber">today.</span>
-            </h1>
-            <p className="text-pretty mt-5 max-w-[34rem] text-base leading-7 text-secondary sm:text-lg sm:leading-8">
-              HookLab learns what you make, then gives you video ideas that fit,
-              each with a first line and a shot list. In English, Hinglish or
-              Hindi.
-            </p>
-            <h2
-              id="hero-types"
-              className="mt-8 text-base font-semibold text-primary"
-            >
-              What kind of videos do you make?
-            </h2>
-            <ul
-              aria-labelledby="hero-types"
-              className="mt-3 flex max-w-[38rem] flex-wrap gap-2.5"
-            >
-              {heroTypes.map((type) => (
-                <li key={type}>
-                  <Link
-                    to={`/app/setup?type=${type}`}
-                    onClick={() =>
-                      trackEvent('landing_cta', { cta: `hero_type_${type}` })
-                    }
-                    className={typeChip}
-                  >
-                    {creatorLabels[type]}
-                  </Link>
-                </li>
-              ))}
-              <li>
-                <Link
-                  to="/app/setup"
-                  onClick={() =>
-                    trackEvent('landing_cta', { cta: 'hero_type_more' })
-                  }
-                  className={typeChip}
-                >
-                  Something else
-                </Link>
-              </li>
-            </ul>
-            <p className="mt-5 text-sm text-secondary">
-              Free. No sign-up. Works on your phone.
-            </p>
-          </div>
-
-          <figure className="min-w-0 rounded-xl border border-white/10 bg-surface p-5 shadow-panel sm:p-7">
-            <figcaption className="text-sm text-secondary">
-              Example idea for a travel creator
-            </figcaption>
-            <p className="mt-4 text-base font-medium leading-7 text-secondary">
-              {exampleIdea.title}
-            </p>
-            <p className="mt-2 text-balance font-display text-[clamp(1.5rem,4.6vw,2.1rem)] font-semibold leading-[1.18] text-primary">
-              “{exampleIdea.hook}”
-            </p>
-            <p className="mt-4 flex gap-2 text-sm leading-6 text-amber">
-              <PencilLine
-                size={15}
-                aria-hidden="true"
-                className="mt-1 shrink-0"
-              />
-              <span>
-                <span className="font-semibold">You add:</span>{' '}
-                {exampleIdea.youAdd}
-              </span>
-            </p>
-            <div className="mt-6 border-t border-white/10 pt-5">
-              <h3 className="text-sm font-semibold text-primary">
-                Shots to film
-              </h3>
-              <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-base leading-7 text-secondary marker:text-muted">
-                {exampleIdea.shots.map((shot) => (
-                  <li key={shot}>{shot}</li>
-                ))}
-              </ol>
-            </div>
-          </figure>
-        </section>
+        />
 
         <section className="border-t border-border">
           <div
