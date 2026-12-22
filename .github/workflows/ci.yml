@@ -1,0 +1,46 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, types, build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+
+  browser:
+    name: Browser test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Not a project dependency: only this test needs it, and it is large.
+      - run: npm install --no-save playwright@1.66.1
+      - run: npx playwright install --with-deps chromium
+      - name: Start the site and walk through it
+        run: |
+          npx vite --host 127.0.0.1 --port 5174 --strictPort &
+          timeout 30 sh -c 'until curl -sf http://127.0.0.1:5174/ > /dev/null; do sleep 1; done'
+          npm run test:ui

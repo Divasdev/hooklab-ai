@@ -5,23 +5,25 @@ Thanks for your interest in improving HookLab.AI! Here are guidelines for develo
 ## Development Workflow
 
 1. Clone and install dependencies:
+
    ```bash
    npm install
    ```
 
-2. Run test suites:
+2. Run every check that needs no key, database or browser (lint, types, build
+   and tests, in parallel):
+
    ```bash
-   npm run test:relevance
+   npm run check
    ```
 
-3. Validate TypeScript and bundle build:
-   ```bash
-   npm run build
-   ```
+3. If you changed the interface, run the browser test too. It is described at
+   the end of [the launch plan](docs/LAUNCH_PLAN.md).
 
 ## Commit Conventions
 
 We adhere to conventional commits:
+
 - `feat(...)`: New user-facing or technical capabilities
 - `fix(...)`: Bug fixes and regressions
 - `style(...)`: CSS, aesthetics, theme adjustments

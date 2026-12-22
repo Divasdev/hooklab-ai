@@ -5,14 +5,20 @@ Ready-to-use copy for getting the first 100 creators. Pair it with
 
 ## Positioning
 
-**One line:** Paste your video idea, get 10 scroll-stopping opening lines
-for Shorts, Reels and TikTok, in English, Hinglish or Hindi. Free, no sign-up.
+**One line:** Know what to film today. HookLab learns what you make and gives you
+video ideas with a first line and a shot list, in English, Hinglish or Hindi.
+Free, no sign-up.
 
-**Who first:** Indian short-form creators with 1k–50k followers who post in
-Hinglish or Hindi. Most hook tools only write English; that gap is the wedge.
+**Who first:** Indian travel creators with 1k–50k followers who post in Hinglish
+or Hindi. Most tools write polished English for everyone; that gap is the wedge.
+Send them to https://hooklab-ai.vercel.app/for/travel, and use the matching page
+when you talk to food, fitness, study, money or tech creators.
 
 **What makes it different from ChatGPT:**
 
+- It remembers what you make, so ideas fit without explaining yourself again.
+- Every idea says which real detail you must add, and it points out numbers you
+  never gave it.
 - Ten named hook frameworks at once, not one generic line.
 - Each hook comes with on-screen text and a first-shot idea.
 - A speaking-time check and a practice timer: does it fit in 5 seconds?
@@ -25,7 +31,7 @@ estimates. Say "stronger openings", not "go viral".
 
 This is the highest-value activity at zero users. Aim for 5 audits a day.
 
-1. Pick one niche (for example study/UPSC, fitness, personal finance, tech).
+1. Pick one niche and stay with it for the week. Start with travel.
 2. Find creators with 1k–50k followers who post at least weekly.
 3. Pick one recent video with a weak opening. Run its opening through
    HookLab (Roast mode), and choose the two best rewrites.
@@ -55,7 +61,8 @@ This is the highest-value activity at zero users. Aim for 5 audits a day.
 > Ek free tool bana raha hoon creators ke liye, usse nikale. Aur chahiye to
 > bata dena, free mein kar dunga.
 
-If they reply positively, send the link: https://hooklab-ai.vercel.app
+If they reply positively, send the page for their niche, for example
+https://hooklab-ai.vercel.app/for/travel
 
 ## Daily content: hook teardowns
 
@@ -207,10 +214,11 @@ frameworks
 
 ## What to measure
 
-Vercel Analytics already records these events without any script or hook
-text: `hooks_generated`, `hook_copied`, `hook_shared`, `hook_saved`,
-`practice_finished`, `shared_link_opened`. (Custom events need a Vercel plan
-that includes them; page views work on every plan.)
+Run `npm run stats` (it needs the Upstash settings from Vercel in `.env.local`).
+It shows, per day, how many people came, made ideas and hooks, copied or posted
+one, and why hooks were marked as bad. No scripts or hooks are recorded.
 
-The number that matters most: **creators who copy or share a hook and come
-back within 7 days.** Visits alone don't tell you the product works.
+The number that matters most is its last line: **creators who copied or posted a
+hook and came back the week after.** Visits alone don't tell you the product
+works. Below about 30 people the percentage jumps around, so talk to them
+instead.

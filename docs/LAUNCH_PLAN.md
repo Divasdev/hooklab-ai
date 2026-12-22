@@ -2,52 +2,59 @@
 
 ## Product promise
 
-Help a short-form creator choose and improve their opening before recording.
-Initial audience hypothesis: solo educational creators publishing multiple
-times a week. Validate this with creator interviews before broadening it.
-Success means creators actually use a chosen hook and come back for another
-video. Traffic, generated-hook counts, and model scores alone do not show that.
+Tell a short-video creator what to film next and how to open it, in the language
+they speak on camera. HookLab knows what they make, so they don't start from an
+empty chat box every time.
+
+First audience to test: Indian travel creators who post in Hinglish or Hindi
+several times a week. Talk to them before moving to a second niche. Success means
+creators use an idea or hook in a real video and come back for the next one.
+Visits, generated hooks and AI scores alone do not show that.
 
 ## This release
 
-- Individual saves across Generate, Roast, Compare winner and improved hook.
-- Search, platform filters, labels, selection, copy and CSV export.
-- Reuse saved hooks in Roast; load two saved hooks into Compare.
-- Download branded PNG hook cards for sharing.
-- Explain score dimensions and label scores as AI estimates.
-- Remove public diagnostics, reduce sensitive logs, fix local outline routing
-  and production timeout, and protect successful results from storage failures.
-- Regression checks for saved data, safe CSV export, expansion, key rotation,
-  shared daily limits and mobile/desktop workflows.
+- Setup asks what kind of creator you are; ideas, hooks and answers follow it.
+- Today, Create, Ask, Plan, Library and You replace the single tool page.
+- Results: mark what you posted and what worked, and see which openings work.
+- Pro: My Voice, a weekly plan with calendar export, and hooks that learn from
+  results. Pro stays closed until you set a secret and a payment link.
+- A warning on any number the creator never gave.
+- Home page, six niche pages, privacy and terms as plain HTML with a sitemap.
+- Daily limits per browser instead of per IP address, so creators on one mobile
+  network don't lock each other out.
+- Backup file, deletion of everything, `npm run stats` and `/api/health`.
 
 ## Release checks
 
-1. Run `npm run check` and the browser smoke test documented below.
-2. Test real Gemini requests in Generate, Roast, Compare, Rewrite and Expand
-   in a deployment preview. Automated browser tests mock model responses and
-   therefore do not prove output quality or production keys.
-3. Confirm the debug endpoint is absent from the deployed functions.
-4. Have five creators complete a real video task, including one mobile user.
-   Record confusing steps, failed requests, and whether they use the chosen hook.
-5. Publish after reviewing the deployment preview. Monitor platform request
-   failures and quota usage without logging scripts or generated text.
+1. Run `npm run check` and the browser test described at the end.
+2. Deploy a preview (push a branch other than `master`) and open these addresses
+   directly, because Vercel's routing can't be tested locally: `/`,
+   `/for/travel`, `/app`, `/app/create`, `/app/library`, `/privacy`, an address
+   that doesn't exist (it should say "This page isn't here.") and a shared link.
+3. On the preview, use the real AI once for each of: ideas, Ask, Generate, Roast,
+   Compare, a rewrite and an outline, in Hinglish. With a Pro key, also the weekly
+   plan and My Voice. The automated tests use mocked replies, so they can't judge
+   quality.
+4. Open `/api/health` on the live site and point an uptime monitor at it.
+5. Have five creators complete a real video, most of them on a phone. Write down
+   confusing steps, failed requests, and whether they used the idea or hook.
+6. Watch `npm run stats` and Vercel's error logs for the first days. Neither
+   contains scripts or hooks.
 
 ## Next development decisions
 
-| Priority | Work                                        | Evidence needed                                            |
-| -------- | ------------------------------------------- | ---------------------------------------------------------- |
-| Next     | Private feedback and usage measurement      | Define consent and events; never send scripts or hook text |
-| Done     | Server-side daily limits and request budget | Upstash Redis is live; tune limits from real usage         |
-| Next     | Output-quality evaluation set               | Collect 30 permissioned ideas across languages and niches  |
-| Later    | Backup/import and cross-device library      | Users losing or switching browsers                         |
-| Later    | Dedicated platform search pages             | Search demand and distinct examples/content                |
-| Later    | Daily practice challenges                   | Returning creators ask for learning/practice               |
-| Built    | Pro plan with signed keys (see README)      | Set a price and payment link once creators hit the limit   |
+| Priority | Work                                      | Evidence needed                                              |
+| -------- | ----------------------------------------- | ------------------------------------------------------------ |
+| Next     | Rename to a name with a free domain       | Domain bought; then change name, links and share images once |
+| Next     | Real price and payment link for Pro       | Creators reach the free limit or ask for the weekly plan     |
+| Next     | Compare Gemini and Claude on Hinglish     | 30 permissioned scripts, judged by creators without labels   |
+| Next     | Send Pro keys automatically after payment | More than a few sales a week by hand                         |
+| Later    | Accounts and syncing between devices      | Returning creators who use more than one device              |
+| Later    | A second focus niche                      | Travel creators come back week after week                    |
+| Later    | Real trend data                           | A licensed source; never guesses                             |
 
-Keep the existing zero-gating policy: no account is needed, only a daily
-allowance. The Pro price, accounts, creator memory, and scheduling need
-separate product decisions. Do not claim
-scores predict views, retention, or guaranteed viral outcomes.
+Keep the existing rule that no account is needed, only a daily allowance. Do not
+claim that scores predict views or retention, or promise viral results.
 
 ## First 14 days of marketing
 
@@ -87,9 +94,11 @@ Source: [TikTok Creative Codes](https://ads.tiktok.com/business/en/blog/creative
 
 ## Browser regression test
 
-Start `npm run dev -- --port 5174`, then run `node scripts/ui-smoke.mjs` with
-Playwright installed. A bundled installation can be supplied through
+Start `npm run dev -- --port 5174`, then run `npm run test:ui` with Playwright
+installed. It takes about 15 seconds. To run one part, add its name:
+`npm run test:ui -- newCreator`, `chatAndPro` or `hookTools`. A bundled installation can be supplied through
 `PLAYWRIGHT_MODULE`; `TEST_BASE_URL` overrides the default preview address.
 Set `PLAYWRIGHT_CHANNEL=chrome` to use an installed Google Chrome browser.
 Screenshots and downloaded exports go to a temporary test directory.
-The test uses its own isolated browser context and synthetic scripts.
+The test uses its own isolated browser context, synthetic scripts and mocked
+replies. GitHub runs it on every push (`.github/workflows/ci.yml`).
