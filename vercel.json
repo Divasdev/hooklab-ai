@@ -8,6 +8,12 @@
     },
     "api/expand-hook.ts": {
       "maxDuration": 60
+    },
+    "api/studio.ts": {
+      "maxDuration": 60
+    },
+    "api/og.ts": {
+      "includeFiles": "src/server/fonts/*.woff"
     }
   },
   "rewrites": [
@@ -16,8 +22,8 @@
       "destination": "/api/share"
     },
     {
-      "source": "/((?!api/.*).*)",
-      "destination": "/index.html"
+      "source": "/app/:path*",
+      "destination": "/app/index.html"
     }
   ]
 }

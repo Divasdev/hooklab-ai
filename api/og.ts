@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { VercelRequest, VercelResponse } from '../src/types/vercel.js';
 
 import { renderShareImage } from '../src/server/sharePreview.js';
 import { parseSharedHook } from '../src/utils/shareLink.js';

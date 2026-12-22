@@ -1,7 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { AccountStatus } from '../types/plans.js';
-import { getVisitor, quotaUnavailable, sendJson } from './http.js';
+import { isRecord } from './creatorContext.js';
+import { isAppEvent, recordEvent } from './events.js';
+import {
+  getVisitor,
+  quotaUnavailable,
+  rememberBrowser,
+  sendJson,
+} from './http.js';
 import {
   getUpstashConfig,
   isWaitlistOpen,
@@ -13,13 +20,11 @@ import {
 
 const waitlistAttemptsPerDay = 5;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /**
  * GET returns the visitor's plan and what is left of today's allowance.
  * POST `{ action: "waitlist", email }` stores an email for Pro updates.
- * Neither calls the AI model.
+ * POST `{ action: "event", event }` adds one to an anonymous daily count.
+ * None of them calls the AI model.
  */
 export const handleAccountRequest = async (
   request: IncomingMessage,
@@ -27,6 +32,7 @@ export const handleAccountRequest = async (
   body: unknown,
 ): Promise<void> => {
   const visitor = getVisitor(request);
+  rememberBrowser(request, response);
 
   if (request.method === 'GET') {
     const counters = await readUsage(visitor).catch(() => null);
@@ -41,6 +47,16 @@ export const handleAccountRequest = async (
       ...(visitor.licenseError ? { licenseError: visitor.licenseError } : {}),
     };
     sendJson(response, 200, status);
+    return;
+  }
+
+  if (isRecord(body) && body.action === 'event') {
+    if (!isAppEvent(body.event)) {
+      sendJson(response, 400, { error: 'Unknown event.' });
+      return;
+    }
+    await recordEvent(body.event, body.detail, visitor);
+    sendJson(response, 200, { ok: true });
     return;
   }
 

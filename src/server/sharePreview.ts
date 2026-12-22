@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { ImageResponse } from '@vercel/og';
 import type { ReactElement } from 'react';
 
@@ -29,7 +31,7 @@ export const buildSharePageHtml = (
   hook: SharedHook,
   origin: string,
 ): string => {
-  const appUrl = `${origin}/app?${shareQuery(hook)}`;
+  const appUrl = `${origin}/app/create?${shareQuery(hook)}`;
   const imageUrl = `${origin}/api/og?${shareQuery(hook)}`;
   const title = escapeHtml(shorten(hook.text, 90));
   const description = escapeHtml(
@@ -64,6 +66,58 @@ export const buildSharePageHtml = (
 </html>`;
 };
 
+/**
+ * The site's own fonts. Left to itself, the image library sends the hook to
+ * Google to fetch only the letters in it, then reuses that partial font for the
+ * next hook, which leaves empty boxes in Hindi text.
+ */
+const fontFiles = [
+  {
+    name: 'Space Grotesk',
+    weight: 500,
+    file: new URL(
+      './fonts/space-grotesk-latin-500-normal.woff',
+      import.meta.url,
+    ),
+  },
+  {
+    name: 'Space Grotesk',
+    weight: 700,
+    file: new URL(
+      './fonts/space-grotesk-latin-700-normal.woff',
+      import.meta.url,
+    ),
+  },
+  {
+    // The rupee sign and accented letters.
+    name: 'Space Grotesk Extended',
+    weight: 700,
+    file: new URL(
+      './fonts/space-grotesk-latin-ext-700-normal.woff',
+      import.meta.url,
+    ),
+  },
+  {
+    name: 'Noto Sans Devanagari',
+    weight: 700,
+    file: new URL(
+      './fonts/noto-sans-devanagari-devanagari-700-normal.woff',
+      import.meta.url,
+    ),
+  },
+] as const;
+
+const loadFonts = () =>
+  Promise.all(
+    fontFiles.map(async ({ name, weight, file }) => ({
+      name,
+      weight,
+      style: 'normal' as const,
+      data: await readFile(file),
+    })),
+  );
+let fonts: ReturnType<typeof loadFonts> | undefined;
+
 type Node = { type: string; props: Record<string, unknown> };
 const box = (style: Record<string, unknown>, children?: unknown): Node => ({
   type: 'div',
@@ -80,8 +134,11 @@ export const renderShareImage = async (hook: SharedHook): Promise<Buffer> => {
       justifyContent: 'space-between',
       background: '#08090B',
       color: '#E8EAED',
+      // Without this the padding is added on top and the bottom row is cut off.
+      boxSizing: 'border-box',
       padding: '72px 80px',
-      fontFamily: 'sans-serif',
+      fontFamily: 'Space Grotesk, Space Grotesk Extended, Noto Sans Devanagari',
+      fontWeight: 500,
     },
     [
       box({ flexDirection: 'column' }, [
@@ -107,9 +164,15 @@ export const renderShareImage = async (hook: SharedHook): Promise<Buffer> => {
     ],
   );
 
+  // Read once per server; a failed read is tried again on the next request.
+  fonts ??= loadFonts().catch((error: unknown) => {
+    fonts = undefined;
+    throw error;
+  });
   const image = new ImageResponse(tree as unknown as ReactElement, {
     width: 1200,
     height: 630,
+    fonts: await fonts,
   });
   return Buffer.from(await image.arrayBuffer());
 };
