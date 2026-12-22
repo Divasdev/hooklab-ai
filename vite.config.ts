@@ -3,23 +3,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 import { handleAccountRequest } from './src/server/account.js';
+import { handleHealthRequest } from './src/server/health.js';
+import { acceptMethod, getModelConfig, sendJson } from './src/server/http.js';
+import type { ModelConfig } from './src/server/http.js';
 import {
-  createGenerateHooksResponse,
-  createRewriteHookResponse,
-  defaultGeminiModel,
-} from './src/server/hookGeneration.js';
-import {
-  streamGenerateHooks,
-  wantsHookStream,
-} from './src/server/hookStream.js';
-import {
-  acceptMethod,
-  getApiKeys,
-  sendJson,
-  withQuota,
-} from './src/server/http.js';
-import { createExpandHookResponse } from './src/server/scriptExpansion.js';
-import type { MeteredAction } from './src/types/plans.js';
+  handleMeteredRequest,
+  type MeteredRoute,
+} from './src/server/routes.js';
 
 const readRequestBody = async (request: IncomingMessage): Promise<unknown> => {
   const chunks: Uint8Array[] = [];
@@ -41,15 +31,16 @@ const readRequestBody = async (request: IncomingMessage): Promise<unknown> => {
   return JSON.parse(rawBody) as unknown;
 };
 
-const meteredRoutes: Record<string, MeteredAction> = {
+const meteredRoutes: Record<string, MeteredRoute> = {
   '/api/generate-hooks': 'generate',
   '/api/rewrite-hook': 'rewrite',
   '/api/expand-hook': 'expand',
+  '/api/studio': 'studio',
 };
 
 // Mirrors the Vercel functions so `npm run dev` behaves like production,
 // including the per-visitor limits.
-const localApiPlugin = (envApiKeys: string[], geminiModel: string): Plugin => ({
+const localApiPlugin = (config: ModelConfig): Plugin => ({
   name: 'hooklab-local-api',
   configureServer(server) {
     const handle = async (
@@ -57,51 +48,36 @@ const localApiPlugin = (envApiKeys: string[], geminiModel: string): Plugin => ({
       request: IncomingMessage,
       response: ServerResponse,
     ): Promise<void> => {
-      const isAccount = path === '/api/account';
-      if (
-        !acceptMethod(request, response, isAccount ? ['GET', 'POST'] : ['POST'])
-      ) {
+      if (path === '/api/health') {
+        await handleHealthRequest(request, response);
         return;
       }
-
-      let body: unknown;
-      try {
-        body = request.method === 'POST' ? await readRequestBody(request) : {};
-      } catch {
-        sendJson(response, 400, { error: 'Invalid JSON body.' });
-        return;
-      }
-
-      if (isAccount) {
+      if (path === '/api/account') {
+        if (!acceptMethod(request, response, ['GET', 'POST'])) return;
+        const body =
+          request.method === 'POST'
+            ? await readRequestBody(request).catch(() => null)
+            : {};
         await handleAccountRequest(request, response, body);
         return;
       }
-
-      const action = meteredRoutes[path];
-      await withQuota(action, request, response, async (reserveAttempt) => {
-        const options = {
-          reserveAttempt,
-          apiKeys: envApiKeys.length > 0 ? envApiKeys : getApiKeys(),
-          body,
-          model: geminiModel,
-        };
-
-        if (action === 'generate' && wantsHookStream(request.headers.accept)) {
-          return streamGenerateHooks(response, options);
-        }
-
-        return action === 'generate'
-          ? createGenerateHooksResponse(options)
-          : action === 'rewrite'
-            ? createRewriteHookResponse(options)
-            : createExpandHookResponse(options);
-      });
+      await handleMeteredRequest(
+        meteredRoutes[path],
+        request,
+        response,
+        () => readRequestBody(request),
+        config,
+      );
     };
 
     server.middlewares.use((request, response, next) => {
       const path = request.url?.split('?')[0] ?? '';
 
-      if (path !== '/api/account' && !(path in meteredRoutes)) {
+      if (
+        path !== '/api/account' &&
+        path !== '/api/health' &&
+        !(path in meteredRoutes)
+      ) {
         next();
         return;
       }
@@ -129,6 +105,9 @@ const serverEnvKeys = [
   'UPSTASH_REDIS_REST_TOKEN',
   'KV_REST_API_URL',
   'KV_REST_API_TOKEN',
+  'AI_PROVIDER',
+  'ANTHROPIC_API_KEY',
+  'CLAUDE_MODEL',
 ];
 
 export default defineConfig(({ mode }) => {
@@ -141,12 +120,6 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [
-      react(),
-      localApiPlugin(
-        getApiKeys(env),
-        env.GEMINI_MODEL?.trim() || defaultGeminiModel,
-      ),
-    ],
+    plugins: [react(), localApiPlugin(getModelConfig(env))],
   };
 });

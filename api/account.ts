@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { VercelRequest, VercelResponse } from '../src/types/vercel.js';
 
 import { handleAccountRequest } from '../src/server/account.js';
 import { acceptMethod } from '../src/server/http.js';
@@ -9,5 +9,5 @@ export default async function handler(
 ): Promise<void> {
   if (!acceptMethod(request, response, ['GET', 'POST'])) return;
 
-  await handleAccountRequest(request, response, request.body as unknown);
+  await handleAccountRequest(request, response, request.body);
 }

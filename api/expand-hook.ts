@@ -1,25 +1,12 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { VercelRequest, VercelResponse } from '../src/types/vercel.js';
 
-import {
-  acceptMethod,
-  getApiKeys,
-  getGeminiModel,
-  withQuota,
-} from '../src/server/http.js';
-import { createExpandHookResponse } from '../src/server/scriptExpansion.js';
+import { handleMeteredRequest } from '../src/server/routes.js';
+
+export const maxDuration = 60;
 
 export default async function handler(
   request: VercelRequest,
   response: VercelResponse,
 ): Promise<void> {
-  if (!acceptMethod(request, response, ['POST'])) return;
-
-  await withQuota('expand', request, response, async (reserveAttempt) => {
-    return createExpandHookResponse({
-      apiKeys: getApiKeys(),
-      reserveAttempt,
-      body: request.body as unknown,
-      model: getGeminiModel(),
-    });
-  });
+  await handleMeteredRequest('expand', request, response, () => request.body);
 }

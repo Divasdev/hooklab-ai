@@ -11,37 +11,19 @@ import type {
   CompareHooksResponse,
   CompareAnalysis,
 } from '../types/hooks';
+import { applyUsage } from '../utils/account';
 import {
-  meteredActions,
-  type LimitCode,
-  type MeteredAction,
-  type UsageSnapshot,
-} from '../types/plans';
-import { applyUsage, formatResetIn, getLicenseKey } from '../utils/account';
+  HookLabApiError,
+  isRecord,
+  isScore,
+  postJson,
+  postMetered,
+  readJson,
+  readUsageHeader,
+  throwApiError,
+} from './api';
 
-export class HookLabApiError extends Error {
-  constructor(
-    message: string,
-    public readonly status: number,
-    /** Set on 429 responses: why the request was turned away. */
-    public readonly code?: LimitCode,
-  ) {
-    super(message);
-    this.name = 'HookLabApiError';
-  }
-}
-
-const actionNouns: Record<MeteredAction, string> = {
-  generate: 'cuts',
-  rewrite: 'rewrites',
-  expand: 'outlines',
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isScore = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value);
+export { HookLabApiError } from './api';
 
 const isHookScores = (value: unknown): value is HookScores => {
   if (!isRecord(value)) {
@@ -72,7 +54,8 @@ const isHookResult = (value: unknown): value is HookResult => {
     isHookScores(value.scores) &&
     typeof value.best_pick === 'boolean' &&
     isOptionalString(value.on_screen_text) &&
-    isOptionalString(value.visual)
+    isOptionalString(value.visual) &&
+    (value.check_numbers === undefined || Array.isArray(value.check_numbers))
   );
 };
 
@@ -195,110 +178,6 @@ const parseGenerateHooksResponse = (value: unknown): GenerateHooksResponse => {
   return { mode: 'generate', hooks: value.hooks };
 };
 
-const parseErrorMessage = (value: unknown): string | null => {
-  if (!isRecord(value)) {
-    return null;
-  }
-
-  const error = value.error;
-
-  return typeof error === 'string' && error.trim().length > 0 ? error : null;
-};
-
-const readJson = async (response: Response): Promise<unknown> => {
-  try {
-    return await response.json();
-  } catch {
-    throw new HookLabApiError("Couldn't read the hook cut. Try again.", 500);
-  }
-};
-
-const isUsageSnapshot = (value: unknown): value is UsageSnapshot =>
-  isRecord(value) &&
-  meteredActions.includes(value.action as MeteredAction) &&
-  (value.plan === 'free' || value.plan === 'pro') &&
-  isScore(value.used) &&
-  isScore(value.limit) &&
-  isScore(value.resetAt);
-
-const readUsageHeader = (response: Response): UsageSnapshot | null => {
-  try {
-    const usage: unknown = JSON.parse(
-      response.headers.get('X-HookLab-Usage') ?? 'null',
-    );
-    return isUsageSnapshot(usage) ? usage : null;
-  } catch {
-    return null;
-  }
-};
-
-const postJson = (
-  path: string,
-  body: unknown,
-  headers: Record<string, string> = {},
-): Promise<Response> => {
-  const licenseKey = getLicenseKey();
-
-  return fetch(path, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(licenseKey ? { 'X-HookLab-License': licenseKey } : {}),
-      ...headers,
-    },
-    body: JSON.stringify(body),
-  });
-};
-
-const throwApiError = (status: number, payload: unknown): never => {
-  if (status === 503) {
-    throw new HookLabApiError(
-      "We couldn't check your allowance. Please try again shortly.",
-      status,
-    );
-  }
-
-  if (status === 429) {
-    const code = isRecord(payload) ? payload.code : undefined;
-    const usage = isRecord(payload) ? payload.usage : undefined;
-
-    if (code === 'daily_limit' && isUsageSnapshot(usage)) {
-      applyUsage(usage);
-      throw new HookLabApiError(
-        `You've used today's ${usage.limit} ${usage.plan === 'pro' ? '' : 'free '}${actionNouns[usage.action]}. They reset in ${formatResetIn(usage.resetAt)}.`,
-        status,
-        'daily_limit',
-      );
-    }
-
-    if (code === 'slow_down') {
-      throw new HookLabApiError(
-        'That was fast. Wait a few seconds and try again.',
-        status,
-        'slow_down',
-      );
-    }
-
-    throw new HookLabApiError(
-      'HookLab is at its AI limit right now. Try again in a few minutes.',
-      status,
-      'busy',
-    );
-  }
-
-  if (status === 400) {
-    throw new HookLabApiError(
-      parseErrorMessage(payload) ?? 'Check the input and try again.',
-      status,
-    );
-  }
-
-  throw new HookLabApiError(
-    'Something went wrong on our end. Try again.',
-    status,
-  );
-};
-
 const readHookStream = async (
   response: Response,
   onPreview: (hooks: HookResult[]) => void,
@@ -380,48 +259,12 @@ export const generateHooks = async (
   return result;
 };
 
-export const rewriteHook = async (
+export const rewriteHook = (
   request: RewriteHookRequest,
-): Promise<RewriteHookResponse> => {
-  const response = await postJson('/api/rewrite-hook', request);
+): Promise<RewriteHookResponse> =>
+  postMetered('/api/rewrite-hook', request, isRewriteHookResponse);
 
-  const payload = await readJson(response);
-
-  if (!response.ok) {
-    throwApiError(response.status, payload);
-  }
-
-  if (!isRewriteHookResponse(payload)) {
-    throw new HookLabApiError(
-      'Something went wrong on our end. Try again.',
-      500,
-    );
-  }
-
-  const usage = readUsageHeader(response);
-  if (usage) applyUsage(usage);
-  return payload;
-};
-
-export const expandHook = async (
+export const expandHook = (
   request: ExpandHookRequest,
-): Promise<ExpandHookResponse> => {
-  const response = await postJson('/api/expand-hook', request);
-
-  const payload = await readJson(response);
-
-  if (!response.ok) {
-    throwApiError(response.status, payload);
-  }
-
-  if (!isExpandHookResponse(payload)) {
-    throw new HookLabApiError(
-      'Something went wrong on our end. Try again.',
-      500,
-    );
-  }
-
-  const usage = readUsageHeader(response);
-  if (usage) applyUsage(usage);
-  return payload;
-};
+): Promise<ExpandHookResponse> =>
+  postMetered('/api/expand-hook', request, isExpandHookResponse);
