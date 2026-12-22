@@ -26,7 +26,24 @@ const preloadPage = (pathname: string): Promise<void> => {
   return NotFound.preload();
 };
 
-const start = (): void =>
+/**
+ * The home page is already moving as plain HTML when the app replaces it. The
+ * app's copy starts that far in, so the entrance plays once.
+ */
+const carryHeroOn = (): void => {
+  const [animation] =
+    document.querySelector('.hero-word')?.getAnimations?.() ?? [];
+  const moving = animation?.currentTime;
+  if (typeof moving === 'number') {
+    document.documentElement.style.setProperty(
+      '--hero-elapsed',
+      `${Math.round(moving)}ms`,
+    );
+  }
+};
+
+const start = (): void => {
+  carryHeroOn();
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>
       <BrowserRouter>
@@ -45,6 +62,7 @@ const start = (): void =>
       </BrowserRouter>
     </React.StrictMode>,
   );
+};
 
 // If the code can't be fetched, rendering anyway shows the error screen.
 preloadPage(window.location.pathname).then(start, start);
