@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 
 import { SiteFooter } from '../components/SiteFooter';
+import { SiteHeader } from '../components/SiteHeader';
+import { privacyMeta, termsMeta } from '../config/pages';
 import { site } from '../config/site';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { planLimits } from '../types/plans';
@@ -15,7 +16,7 @@ interface Section {
   body: ReactNode;
 }
 
-const lastUpdated = '16 November 2026';
+const lastUpdated = '22 December 2026';
 
 const contact: ReactNode = site.contactEmail ? (
   <>
@@ -37,8 +38,8 @@ const privacy: Section[] = [
     heading: 'The short version',
     body: (
       <>
-        HookLab.AI works without an account. We do not store the scripts, ideas
-        or hooks you type, and we do not sell data about you.
+        HookLab.AI works without an account. We do not store the scripts, ideas,
+        questions or hooks you type or get, and we do not sell data about you.
       </>
     ),
   },
@@ -46,11 +47,25 @@ const privacy: Section[] = [
     heading: 'What you type',
     body: (
       <>
-        When you run Generate, Roast, Compare, a rewrite or a script outline,
-        your text is sent to our server and passed to Google's Gemini model to
-        produce the result. HookLab.AI does not save that text or the result on
-        its servers, and does not write it to logs. Google processes it under
-        its own terms for the Gemini API. Don't paste anything confidential.
+        When you ask for ideas, hooks, an answer, a weekly plan or a rewrite,
+        your text is sent to our server and passed to an AI provider to produce
+        the result. At the moment that is Google, with its Gemini model. Your
+        answers to the setup questions (what you make, where you post, your
+        language and goal) are sent along, so the result fits you. HookLab.AI
+        does not save any of this on its servers or write it to logs. The
+        provider processes it under its own terms. Don't paste anything
+        confidential.
+      </>
+    ),
+  },
+  {
+    heading: 'My Voice and results',
+    body: (
+      <>
+        With Pro, the scripts you paste for My Voice are sent once, to learn
+        from. After that a short description of how you write, and up to five
+        hooks you marked as working, are sent with your requests. On the free
+        plan neither leaves your browser.
       </>
     ),
   },
@@ -58,30 +73,38 @@ const privacy: Section[] = [
     heading: 'What stays on your device',
     body: (
       <>
-        Your saved hooks, history, unfinished draft, theme choice and Pro key
-        are kept in your browser's local storage. They never leave your device
-        unless you share or export them, and clearing your browser data removes
-        them.
+        Your profile, ideas, chat, weekly plan, results, saved hooks, history,
+        unfinished draft, voice, theme choice and Pro key are kept in your
+        browser's local storage. Clearing your browser data removes them. On the
+        You page you can save them to a file or delete them all. The backup file
+        does not contain your Pro key.
       </>
     ),
   },
   {
-    heading: 'Usage limits',
+    heading: 'Daily limits and one cookie',
     body: (
       <>
-        To keep the free plan available, the server counts requests per visitor
-        per day. The count is stored against a scrambled (hashed) version of
-        your IP address, not the address itself, and expires within two days.
+        To count your daily allowance, we set one cookie with a random number in
+        it. It lasts a year, is not used for advertising, and says nothing about
+        who you are. The server keeps the count against a scrambled (hashed)
+        version of that number, and a second count against a scrambled version
+        of your internet address, so that one connection cannot use up the free
+        plan for everyone. These counts expire within two days.
       </>
     ),
   },
   {
-    heading: 'Analytics',
+    heading: 'What we count',
     body: (
       <>
-        We use Vercel Analytics, which does not use cookies, to count page views
-        and product events such as "hooks generated" with the mode, platform and
-        language. These events never include your script or the hooks.
+        We count how often things happen, such as "ideas made" or "hook copied",
+        and the kind of creator chosen at setup. We also keep a list of the
+        scrambled cookie numbers seen each day, for 40 days, to learn how many
+        people come back. None of it contains your text. If your browser sends a
+        Do Not Track or Global Privacy Control signal, these are not sent. We
+        also use Vercel Analytics, which uses no cookies, for page views and
+        similar events.
       </>
     ),
   },
@@ -97,11 +120,20 @@ const privacy: Section[] = [
     ),
   },
   {
+    heading: 'Fonts and hosting',
+    body: (
+      <>
+        The site is hosted by Vercel and its fonts load from Google Fonts. Like
+        any website, both receive your internet address when a page loads.
+      </>
+    ),
+  },
+  {
     heading: 'Shared links',
     body: (
       <>
         A share link carries the hook text inside the link itself. Anyone with
-        the link can read that hook. Nothing about it is stored on our servers.
+        the link can read that hook. We do not keep a copy.
       </>
     ),
   },
@@ -116,9 +148,9 @@ const terms: Section[] = [
     heading: 'Using HookLab.AI',
     body: (
       <>
-        HookLab.AI writes opening lines for short-form videos from the idea or
-        script you provide. You can use what it writes in your own content,
-        including commercially.
+        HookLab.AI suggests video ideas, opening lines, scripts and plans for
+        short videos from what you tell it. You can use what it writes in your
+        own content, including commercially.
       </>
     ),
   },
@@ -138,9 +170,11 @@ const terms: Section[] = [
     body: (
       <>
         Results are generated by an AI model and can be wrong, repetitive or
-        unsuitable. Scores are estimates of how an opening reads; they are not
-        predictions of views, retention or revenue. Nothing here is a guarantee
-        of results.
+        unsuitable, and it does not know today's news, prices or trends. Check
+        facts and numbers before you say them, and don't rely on it for medical,
+        legal or financial advice. Scores are estimates of how an opening reads;
+        they are not predictions of views, retention or revenue. Nothing here is
+        a guarantee of results.
       </>
     ),
   },
@@ -148,7 +182,8 @@ const terms: Section[] = [
     heading: 'Fair use',
     body: (
       <>
-        The free plan allows {planLimits.free.generate} cuts,{' '}
+        The free plan allows {planLimits.free.ideas} idea sets,{' '}
+        {planLimits.free.generate} cuts, {planLimits.free.ask} questions,{' '}
         {planLimits.free.rewrite} rewrites and {planLimits.free.expand} script
         outlines per visitor per day. These limits may change. Automated or bulk
         use, or attempts to get around the limits, are not allowed.
@@ -159,9 +194,10 @@ const terms: Section[] = [
     heading: 'Pro',
     body: (
       <>
-        Pro raises the daily limits for the period you paid for and is unlocked
-        with a key. A key is for one person. Keys that are shared publicly or
-        abused may be cancelled.
+        Pro raises the daily limits and adds My Voice and the weekly plan for
+        the period you paid for. It is unlocked with a key. A key is for one
+        person. Keys that are shared publicly or abused may be cancelled. If Pro
+        does not work for you and we cannot fix it, contact us about a refund.
       </>
     ),
   },
@@ -189,33 +225,24 @@ const terms: Section[] = [
 export default function Legal({ kind }: LegalProps) {
   const isPrivacy = kind === 'privacy';
   const title = isPrivacy ? 'Privacy' : 'Terms of use';
+  const meta = isPrivacy ? privacyMeta : termsMeta;
 
-  usePageMeta(`${title} – HookLab.AI`, `/${kind}`);
+  usePageMeta(meta.title, meta.path, meta.description);
 
   return (
     <div className="min-h-screen bg-bg text-primary">
-      <header className="border-b border-border">
-        <div className="mx-auto flex h-16 w-full max-w-[1200px] items-center justify-between px-5 sm:px-8">
-          <Link
-            to="/"
-            className="font-mono text-xs font-medium uppercase tracking-[0.22em] text-amber focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber"
-          >
-            HookLab.AI
-          </Link>
-          <Link
-            to="/app"
-            className="inline-flex min-h-11 items-center rounded-lg border border-amber/70 px-4 text-sm font-semibold text-amber transition hover:bg-amber hover:text-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
-          >
-            Open the app
-          </Link>
-        </div>
-      </header>
+      <SiteHeader />
 
-      <main className="mx-auto w-full max-w-[44rem] px-5 py-12 sm:px-8 sm:py-16">
+      <main
+        id="main"
+        className="mx-auto w-full max-w-[44rem] px-5 py-12 sm:px-8 sm:py-16"
+      >
         <h1 className="font-display text-4xl font-semibold tracking-[-0.02em] sm:text-5xl">
           {title}
         </h1>
-        <p className="mt-3 text-sm text-muted">Last updated {lastUpdated}</p>
+        <p className="mt-3 text-sm text-secondary">
+          Last updated {lastUpdated}
+        </p>
 
         <div className="mt-10 space-y-9">
           {(isPrivacy ? privacy : terms).map((section) => (

@@ -23,7 +23,10 @@ export function HookStrip() {
   const [elapsed, setElapsed] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [reducedMotion] = useState(
-    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    // Also rendered at build time, where there is no window.
+    () =>
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
   // Once the visitor picks a hook themselves, stop moving on without them.
   const autoAdvance = useRef(true);

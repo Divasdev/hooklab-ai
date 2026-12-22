@@ -1,30 +1,50 @@
-import React, { lazy, Suspense } from 'react';
+import React, { Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Analytics } from '@vercel/analytics/react';
+import { BrowserRouter } from 'react-router-dom';
 
-import { PageFallback, ScrollToTop } from './components/RouteHelpers';
-import Landing from './pages/Landing';
+import {
+  PageFallback,
+  RouteErrorBoundary,
+  ScrollToTop,
+} from './components/RouteHelpers';
+import { PublicRoutes } from './pages/PublicRoutes';
+import { lazyPage } from './utils/lazyPage';
 import './index.css';
 
-// The tool and the legal pages load on demand so the home page stays light.
-const App = lazy(() => import('./App'));
-const Legal = lazy(() => import('./pages/Legal'));
+// The app and the smaller pages load on demand so the home page stays light.
+const App = lazyPage(() => import('./App'));
+const Legal = lazyPage(() => import('./pages/Legal'));
+const NichePage = lazyPage(() => import('./pages/NichePage'));
+const NotFound = lazyPage(() => import('./pages/NotFound'));
 
-ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
-  <React.StrictMode>
-    <BrowserRouter>
-      <ScrollToTop />
-      <Suspense fallback={<PageFallback />}>
-        <Routes>
-          <Route path="/" element={<Landing />} />
-          <Route path="/app" element={<App />} />
-          <Route path="/privacy" element={<Legal kind="privacy" />} />
-          <Route path="/terms" element={<Legal kind="terms" />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
-      <Analytics />
-    </BrowserRouter>
-  </React.StrictMode>,
-);
+const preloadPage = (pathname: string): Promise<void> => {
+  if (pathname === '/') return Promise.resolve();
+  if (/^\/app(\/|$)/.test(pathname)) return App.preload();
+  if (/^\/(privacy|terms)\/?$/.test(pathname)) return Legal.preload();
+  if (pathname.startsWith('/for/')) return NichePage.preload();
+  return NotFound.preload();
+};
+
+const start = (): void =>
+  ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
+    <React.StrictMode>
+      <BrowserRouter>
+        <ScrollToTop />
+        <RouteErrorBoundary>
+          <Suspense fallback={<PageFallback />}>
+            <PublicRoutes
+              App={App}
+              Legal={Legal}
+              NichePage={NichePage}
+              NotFound={NotFound}
+            />
+          </Suspense>
+        </RouteErrorBoundary>
+        <Analytics />
+      </BrowserRouter>
+    </React.StrictMode>,
+  );
+
+// If the code can't be fetched, rendering anyway shows the error screen.
+preloadPage(window.location.pathname).then(start, start);

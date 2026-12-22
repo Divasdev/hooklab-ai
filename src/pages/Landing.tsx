@@ -1,11 +1,21 @@
-import { ArrowRight, Check, ChevronDown, Flame, Scissors } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Flame,
+  PencilLine,
+  Scissors,
+} from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 
 import { HookStrip } from '../components/landing/HookStrip';
 import { ProOffer } from '../components/ProOffer';
 import { SiteFooter } from '../components/SiteFooter';
+import { SiteHeader } from '../components/SiteHeader';
+import { homeMeta } from '../config/pages';
 import { site } from '../config/site';
+import { creatorLabels } from '../data/creators';
 import {
   compareSample,
   demoHooks,
@@ -13,7 +23,10 @@ import {
   languageLabels,
   roastSample,
 } from '../data/landingDemo';
+import { niches } from '../data/niches';
+import { proPoints } from '../data/plans';
 import { usePageMeta } from '../hooks/usePageMeta';
+import type { CreatorType } from '../types/creator';
 import { languages } from '../types/hooks';
 import { planLimits } from '../types/plans';
 import { trackEvent } from '../utils/analytics';
@@ -22,56 +35,74 @@ import { parseSharedHook } from '../utils/shareLink';
 
 const minIdeaLength = 20;
 const free = planLimits.free;
-const pro = planLimits.pro;
 
 const primaryButton =
-  'inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-amber px-6 font-display text-base font-semibold text-bg transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber';
+  'inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-amber px-6 text-base font-semibold text-bg transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber';
+const typeChip =
+  'inline-flex min-h-12 items-center rounded-full border border-white/20 px-4 text-base text-primary transition hover:border-amber hover:text-amber focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber';
 const sectionHeading =
   'text-balance font-display text-[clamp(1.9rem,4.4vw,3.1rem)] font-semibold leading-[1.04] tracking-[-0.02em] text-primary';
 const container = 'mx-auto w-full max-w-[1200px] px-5 sm:px-8';
 
+const exampleIdea = niches[0].ideas[0];
+
+const heroTypes: CreatorType[] = [
+  'travel',
+  'food',
+  'fitness',
+  'education',
+  'finance',
+  'tech',
+  'beauty',
+  'gaming',
+  'business',
+];
+
 const steps = [
   {
-    verb: 'Paste',
-    body: 'Drop in a rough idea or a full script and pick the platform. That is the whole setup.',
+    verb: 'Say what you make',
+    body: 'Three questions: what your videos are about, where you post, and the language you speak in them. No account.',
   },
   {
-    verb: 'Pick',
-    body: 'Ten openings come back, one per hook framework, with the strongest marked. Rewrite any of them shorter, clearer or bolder.',
+    verb: 'Pick an idea',
+    body: 'Six videos you could film this week, each with a first line and a shot list. Pass on one and it stays gone.',
   },
   {
-    verb: 'Say it',
-    body: 'A teleprompter times you reading the line aloud, so you know it fits before you film.',
+    verb: 'Film it',
+    body: 'Get ten openings for the one you picked, practise the best against a timer, then hit record.',
   },
 ];
 
 const included = [
   {
-    term: 'On-screen text',
-    detail: 'The caption overlay for the first second, already written.',
-  },
-  {
-    term: 'First shot',
-    detail: 'What the camera should be looking at when the line starts.',
-  },
-  {
-    term: 'Speaking time',
+    term: 'Ideas for today',
     detail:
-      'An estimate of how long the line takes to say, checked against your 5 or 8 second window.',
+      'Tell it you are in Jaipur until Sunday, or that the gym is closed, and the ideas change with it.',
   },
   {
-    term: 'Practice timer',
-    detail: 'Read it aloud against a countdown before you record.',
-  },
-  {
-    term: 'Four scores, explained',
+    term: 'Ask',
     detail:
-      'Curiosity, clarity, scroll-stop and platform fit. They are AI estimates, not view predictions.',
+      'Stuck on a script, a shot or a reply to a brand? Ask, in your own words. It already knows what you make.',
   },
   {
-    term: 'Save, share, export',
+    term: 'Hooks with a first frame',
     detail:
-      'Keep hooks in a library on your device, share a link that previews as an image, or export to CSV.',
+      'Every opening line comes with on-screen text, a first shot and how long it takes to say.',
+  },
+  {
+    term: 'Honest numbers',
+    detail:
+      'If a line contains a price or a figure you never gave, HookLab points at it, so you never say a made-up number on camera.',
+  },
+  {
+    term: 'What worked',
+    detail:
+      'Mark what you posted and how it did, and see which kinds of openings work for you.',
+  },
+  {
+    term: 'My Voice and weekly plan',
+    detail:
+      'With Pro, it learns to write the way you talk and lays out your week, ready for your calendar.',
   },
 ];
 
@@ -81,22 +112,19 @@ export default function Landing() {
   const [idea, setIdea] = useState('');
   const [ideaError, setIdeaError] = useState<string | null>(null);
 
-  usePageMeta(
-    'HookLab.AI – Free AI Hook Generator for Shorts, Reels & TikTok',
-    '/',
-  );
+  usePageMeta(homeMeta.title, homeMeta.path, homeMeta.description);
 
   useEffect(() => {
     if (!location.hash) return;
     document.getElementById(location.hash.slice(1))?.scrollIntoView();
   }, [location.hash]);
 
-  // Shared hooks used to open at /?h=…; the tool now lives at /app.
+  // Shared hooks used to open at /?h=…; the tool now lives at /app/create.
   if (parseSharedHook(location.search)) {
-    return <Navigate to={`/app${location.search}`} replace />;
+    return <Navigate to={`/app/create${location.search}`} replace />;
   }
 
-  const openApp = (cta: string, to = '/app'): void => {
+  const openApp = (cta: string, to = '/app/create'): void => {
     trackEvent('landing_cta', { cta });
     void navigate(to);
   };
@@ -123,133 +151,194 @@ export default function Landing() {
       hookB: '',
       mode: 'generate',
     });
-    openApp('hero_idea', '/app?run=1');
+    openApp('hero_idea', '/app/create?run=1');
   };
 
   return (
     <div className="min-h-screen bg-bg text-primary">
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-amber focus:px-4 focus:py-2 focus:text-bg"
-      >
-        Skip to content
-      </a>
-
-      <header className="sticky top-0 z-40 border-b border-border bg-bg">
-        <div className={`${container} flex h-16 items-center justify-between`}>
-          <Link
-            to="/"
-            className="font-mono text-xs font-medium uppercase tracking-[0.22em] text-amber focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber"
-          >
-            HookLab.AI
-          </Link>
-          <nav aria-label="Main" className="flex items-center gap-1 sm:gap-2">
-            <a
-              href="#how"
-              className="hidden min-h-11 items-center rounded-md px-3 text-sm text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber sm:inline-flex"
-            >
-              How it works
-            </a>
-            <a
-              href="#pricing"
-              className="inline-flex min-h-11 items-center rounded-md px-3 text-sm text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber"
-            >
-              Pricing
-            </a>
-            <a
-              href="#faq"
-              className="hidden min-h-11 items-center rounded-md px-3 text-sm text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber sm:inline-flex"
-            >
-              FAQ
-            </a>
-            <Link
-              to="/app"
-              onClick={() => trackEvent('landing_cta', { cta: 'nav' })}
-              className="ml-1 inline-flex min-h-11 items-center gap-2 rounded-lg border border-amber/70 px-4 text-sm font-semibold text-amber transition hover:bg-amber hover:text-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
-            >
-              Open the app
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <SiteHeader>
+        <a
+          href="#how"
+          className="hidden min-h-11 items-center rounded-md px-3 text-sm text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber sm:inline-flex"
+        >
+          How it works
+        </a>
+        <a
+          href="#pricing"
+          className="inline-flex min-h-11 items-center rounded-md px-3 text-sm text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber"
+        >
+          Pricing
+        </a>
+        <a
+          href="#faq"
+          className="hidden min-h-11 items-center rounded-md px-3 text-sm text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber sm:inline-flex"
+        >
+          FAQ
+        </a>
+      </SiteHeader>
 
       <main id="main">
         <section
-          className={`${container} grid items-center gap-10 pb-16 pt-10 sm:pt-14 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] lg:gap-14 lg:pb-24 lg:pt-20`}
+          className={`${container} grid items-center gap-x-14 gap-y-12 pb-16 pt-10 sm:pt-14 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:pb-24 lg:pt-20`}
         >
           <div className="min-w-0">
             <h1 className="text-balance font-display text-[clamp(2.75rem,9.5vw,5.25rem)] font-semibold leading-[0.95] tracking-[-0.03em]">
-              Don't lose them at <span className="text-amber">hello.</span>
+              Know what to film <span className="text-amber">today.</span>
             </h1>
             <p className="text-pretty mt-5 max-w-[34rem] text-base leading-7 text-secondary sm:text-lg sm:leading-8">
-              Paste your video idea and get 10 opening lines for Shorts, Reels
-              and TikTok, each one checked against the first five seconds. In
-              English, Hinglish or Hindi.
+              HookLab learns what you make, then gives you video ideas that fit,
+              each with a first line and a shot list. In English, Hinglish or
+              Hindi.
             </p>
-
-            <form onSubmit={submitIdea} className="mt-7 max-w-[34rem]">
-              <label htmlFor="hero-idea" className="sr-only">
-                Your video idea or script
-              </label>
-              <textarea
-                id="hero-idea"
-                rows={3}
-                value={idea}
-                maxLength={3000}
-                onChange={(event) => {
-                  setIdea(event.target.value);
-                  setIdeaError(null);
-                }}
-                placeholder="What's your next video about?"
-                aria-invalid={ideaError ? true : undefined}
-                aria-describedby={ideaError ? 'hero-idea-error' : undefined}
-                className="block w-full resize-none rounded-lg border border-white/20 bg-surface px-4 py-3.5 font-mono text-sm leading-6 text-primary outline-none transition-colors placeholder:text-muted focus:border-amber"
-              />
-              {ideaError ? (
-                <p
-                  id="hero-idea-error"
-                  role="alert"
-                  className="mt-2 text-sm text-amber"
-                >
-                  {ideaError}
-                </p>
-              ) : null}
-              <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
-                <button type="submit" className={primaryButton}>
-                  <Scissors size={18} aria-hidden="true" />
-                  Cut 10 hooks
-                </button>
+            <h2
+              id="hero-types"
+              className="mt-8 text-base font-semibold text-primary"
+            >
+              What kind of videos do you make?
+            </h2>
+            <ul
+              aria-labelledby="hero-types"
+              className="mt-3 flex max-w-[38rem] flex-wrap gap-2.5"
+            >
+              {heroTypes.map((type) => (
+                <li key={type}>
+                  <Link
+                    to={`/app/setup?type=${type}`}
+                    onClick={() =>
+                      trackEvent('landing_cta', { cta: `hero_type_${type}` })
+                    }
+                    className={typeChip}
+                  >
+                    {creatorLabels[type]}
+                  </Link>
+                </li>
+              ))}
+              <li>
                 <Link
-                  to="/app?mode=roast"
+                  to="/app/setup"
                   onClick={() =>
-                    trackEvent('landing_cta', { cta: 'hero_roast' })
+                    trackEvent('landing_cta', { cta: 'hero_type_more' })
                   }
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
+                  className={typeChip}
                 >
-                  <Flame size={16} className="text-red" aria-hidden="true" />
-                  Roast a hook I already wrote
+                  Something else
                 </Link>
-              </div>
-              <p className="mt-4 text-sm text-muted">
-                Free. No sign-up. {free.generate} cuts a day.
-              </p>
-            </form>
+              </li>
+            </ul>
+            <p className="mt-5 text-sm text-secondary">
+              Free. No sign-up. Works on your phone.
+            </p>
           </div>
 
-          <div className="min-w-0">
-            <HookStrip />
+          <figure className="min-w-0 rounded-xl border border-white/10 bg-surface p-5 shadow-panel sm:p-7">
+            <figcaption className="text-sm text-secondary">
+              Example idea for a travel creator
+            </figcaption>
+            <p className="mt-4 text-base font-medium leading-7 text-secondary">
+              {exampleIdea.title}
+            </p>
+            <p className="mt-2 text-balance font-display text-[clamp(1.5rem,4.6vw,2.1rem)] font-semibold leading-[1.18] text-primary">
+              “{exampleIdea.hook}”
+            </p>
+            <p className="mt-4 flex gap-2 text-sm leading-6 text-amber">
+              <PencilLine
+                size={15}
+                aria-hidden="true"
+                className="mt-1 shrink-0"
+              />
+              <span>
+                <span className="font-semibold">You add:</span>{' '}
+                {exampleIdea.youAdd}
+              </span>
+            </p>
+            <div className="mt-6 border-t border-white/10 pt-5">
+              <h3 className="text-sm font-semibold text-primary">
+                Shots to film
+              </h3>
+              <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-base leading-7 text-secondary marker:text-muted">
+                {exampleIdea.shots.map((shot) => (
+                  <li key={shot}>{shot}</li>
+                ))}
+              </ol>
+            </div>
+          </figure>
+        </section>
+
+        <section className="border-t border-border">
+          <div
+            className={`${container} grid items-center gap-10 py-16 sm:py-24 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] lg:gap-14`}
+          >
+            <div className="min-w-0">
+              <h2 className="text-balance font-display text-[clamp(2.1rem,6.4vw,4rem)] font-semibold leading-[0.98] tracking-[-0.03em]">
+                Got a script? Don't lose them at{' '}
+                <span className="text-amber">hello.</span>
+              </h2>
+              <p className="text-pretty mt-5 max-w-[34rem] text-base leading-7 text-secondary sm:text-lg sm:leading-8">
+                Paste it and get 10 opening lines for Shorts, Reels and TikTok,
+                each one checked against the first five seconds.
+              </p>
+
+              <form onSubmit={submitIdea} className="mt-7 max-w-[34rem]">
+                <label htmlFor="hero-idea" className="sr-only">
+                  Your video idea or script
+                </label>
+                <textarea
+                  id="hero-idea"
+                  rows={3}
+                  value={idea}
+                  maxLength={3000}
+                  onChange={(event) => {
+                    setIdea(event.target.value);
+                    setIdeaError(null);
+                  }}
+                  placeholder="Paste your script or idea"
+                  aria-invalid={ideaError ? true : undefined}
+                  aria-describedby={ideaError ? 'hero-idea-error' : undefined}
+                  className="block w-full resize-none rounded-lg border border-white/20 bg-surface px-4 py-3.5 text-base leading-7 text-primary outline-none transition-colors placeholder:text-muted focus:border-amber"
+                />
+                {ideaError ? (
+                  <p
+                    id="hero-idea-error"
+                    role="alert"
+                    className="mt-2 text-sm text-amber"
+                  >
+                    {ideaError}
+                  </p>
+                ) : null}
+                <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <button type="submit" className={primaryButton}>
+                    <Scissors size={18} aria-hidden="true" />
+                    Cut 10 hooks
+                  </button>
+                  <Link
+                    to="/app/create?mode=roast"
+                    onClick={() =>
+                      trackEvent('landing_cta', { cta: 'hero_roast' })
+                    }
+                    className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
+                  >
+                    <Flame size={16} className="text-red" aria-hidden="true" />
+                    Roast a hook I already wrote
+                  </Link>
+                </div>
+              </form>
+            </div>
+
+            <div className="min-w-0">
+              <HookStrip />
+            </div>
           </div>
         </section>
 
         <section id="how" className="border-t border-border">
           <div className={`${container} py-16 sm:py-24`}>
             <h2 className={`${sectionHeading} max-w-[18ch]`}>
-              Three moves, then you hit record.
+              Three steps, then you hit record.
             </h2>
             <ol className="mt-10 grid gap-10 sm:mt-14 md:grid-cols-3 md:gap-8">
               {steps.map((step) => (
                 <li key={step.verb} className="border-t-2 border-amber pt-5">
-                  <h3 className="font-display text-3xl font-semibold tracking-[-0.01em] text-primary">
+                  <h3 className="font-display text-2xl font-semibold tracking-[-0.01em] text-primary">
                     {step.verb}
                   </h3>
                   <p className="text-pretty mt-3 max-w-[38ch] text-base leading-7 text-secondary">
@@ -309,7 +398,7 @@ export default function Landing() {
                   {roastSample.biggestFix}
                 </p>
                 <Link
-                  to="/app?mode=roast"
+                  to="/app/create?mode=roast"
                   onClick={() => trackEvent('landing_cta', { cta: 'roast' })}
                   className="mt-auto inline-flex min-h-11 items-center gap-2 self-start pt-5 text-sm font-semibold text-amber underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
                 >
@@ -364,7 +453,7 @@ export default function Landing() {
                   {compareSample.reason}
                 </p>
                 <Link
-                  to="/app?mode=compare"
+                  to="/app/create?mode=compare"
                   onClick={() => trackEvent('landing_cta', { cta: 'compare' })}
                   className="mt-auto inline-flex min-h-11 items-center gap-2 self-start pt-5 text-sm font-semibold text-amber underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
                 >
@@ -404,9 +493,9 @@ export default function Landing() {
               ))}
             </dl>
             <Link
-              to="/app?lang=Hinglish"
+              to="/app/create?lang=Hinglish"
               onClick={() => trackEvent('landing_cta', { cta: 'hinglish' })}
-              className="mt-9 inline-flex min-h-12 items-center gap-2 rounded-lg bg-bg px-6 font-display text-base font-semibold text-amber transition hover:bg-bg/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bg"
+              className="mt-9 inline-flex min-h-12 items-center gap-2 rounded-lg bg-bg px-6 text-base font-semibold text-amber transition hover:bg-bg/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bg"
             >
               Try it in Hinglish
               <ArrowRight size={18} aria-hidden="true" />
@@ -419,12 +508,10 @@ export default function Landing() {
             className={`${container} grid gap-10 py-16 sm:py-24 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16`}
           >
             <div className="lg:sticky lg:top-28 lg:self-start">
-              <h2 className={sectionHeading}>
-                Every hook comes with its first frame.
-              </h2>
+              <h2 className={sectionHeading}>From the idea to what worked.</h2>
               <p className="text-pretty mt-4 max-w-[30rem] text-base leading-7 text-secondary sm:text-lg sm:leading-8">
-                A line on its own is half an opening. Each result tells you what
-                to put on screen and what to point the camera at.
+                A list of hooks is easy to get. HookLab stays with the video:
+                what to film, how to open it, and whether it was worth it.
               </p>
             </div>
             <dl className="border-t border-border">
@@ -450,7 +537,7 @@ export default function Landing() {
             <h2 className={`${sectionHeading} max-w-[20ch]`}>
               Free to use. Pro when you post every day.
             </h2>
-            <div className="mt-10 grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+            <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
               <div className="rounded-xl border-2 border-amber bg-surface p-6 sm:p-8">
                 <div className="flex items-baseline justify-between gap-4">
                   <h3 className="font-display text-2xl font-semibold">Free</h3>
@@ -458,11 +545,12 @@ export default function Landing() {
                 </div>
                 <ul className="mt-6 space-y-3 text-base leading-7 text-secondary">
                   {[
+                    `${free.ideas} sets of 6 video ideas a day`,
                     `${free.generate} cuts a day, 10 hooks in each`,
+                    `${free.ask} questions a day`,
                     `${free.rewrite} rewrites and ${free.expand} script outlines a day`,
-                    'Generate, Roast and Compare',
+                    'Roast, Compare, results and exports',
                     'English, Hinglish and Hindi',
-                    'Saved library, history and exports on your device',
                   ].map((line) => (
                     <li key={line} className="flex gap-3">
                       <Check
@@ -481,8 +569,7 @@ export default function Landing() {
                   }
                   className={`${primaryButton} mt-8 w-full sm:w-auto`}
                 >
-                  <Scissors size={18} aria-hidden="true" />
-                  Start cutting
+                  Start free
                 </Link>
               </div>
 
@@ -494,11 +581,7 @@ export default function Landing() {
                   </p>
                 </div>
                 <ul className="mb-8 mt-6 space-y-3 text-base leading-7 text-secondary">
-                  {[
-                    `${pro.generate} cuts a day`,
-                    `${pro.rewrite} rewrites and ${pro.expand} script outlines a day`,
-                    'One key that works on every device you use',
-                  ].map((line) => (
+                  {proPoints.map((line) => (
                     <li key={line} className="flex gap-3">
                       <Check
                         size={18}
@@ -555,12 +638,9 @@ export default function Landing() {
               onClick={() => trackEvent('landing_cta', { cta: 'closing' })}
               className={`${primaryButton} mt-9`}
             >
-              <Scissors size={18} aria-hidden="true" />
-              Cut my first 10 hooks
+              Get my first ideas
+              <ArrowRight size={18} aria-hidden="true" />
             </Link>
-            <p className="mt-4 text-sm text-muted">
-              Free. No sign-up. Works on your phone.
-            </p>
           </div>
         </section>
       </main>
