@@ -1,3 +1,5 @@
+import { readId } from '../config/routes';
+import { scopedKey } from '../lib/accountScope';
 import {
   audiences,
   hookWindows,
@@ -28,6 +30,8 @@ export interface Draft {
   hookWindow: HookWindow;
   mode: Mode;
   niche: string;
+  /** The project the text was written for. Always null for guests. */
+  projectId: string | null;
 }
 
 export const defaultDraft: Draft = {
@@ -41,6 +45,7 @@ export const defaultDraft: Draft = {
   hookWindow: 5,
   mode: 'generate',
   niche: '',
+  projectId: null,
 };
 
 const pick = <T>(allowed: readonly T[], value: unknown, fallback: T): T =>
@@ -81,12 +86,16 @@ export const parseDraft = (
     hookWindow: pick(hookWindows, record.hookWindow, fallback.hookWindow),
     mode: pick(modes, record.mode, fallback.mode),
     niche: text(record.niche).slice(0, 60),
+    projectId: readId(text(record.projectId)),
   };
 };
 
 export const readDraft = (preferred: Partial<Draft> = {}): Draft => {
   try {
-    return parseDraft(window.localStorage.getItem(draftKey), preferred);
+    return parseDraft(
+      window.localStorage.getItem(scopedKey(draftKey)),
+      preferred,
+    );
   } catch {
     return { ...defaultDraft, ...preferred };
   }
@@ -94,7 +103,7 @@ export const readDraft = (preferred: Partial<Draft> = {}): Draft => {
 
 export const writeDraft = (draft: Draft): void => {
   try {
-    window.localStorage.setItem(draftKey, JSON.stringify(draft));
+    window.localStorage.setItem(scopedKey(draftKey), JSON.stringify(draft));
   } catch {
     /* Drafts are a convenience; the editor keeps working without storage. */
   }

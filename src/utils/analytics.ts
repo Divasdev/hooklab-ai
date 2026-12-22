@@ -34,3 +34,17 @@ export const trackEvent = (
     /* Analytics must never break the product. */
   }
 };
+
+/**
+ * The address as page counts may see it. Queries can hold sign-in codes and
+ * shared hooks, and project addresses hold an id, so only campaign tags stay.
+ */
+export const publicAddress = (address: string): string => {
+  const url = new URL(address);
+  for (const name of [...url.searchParams.keys()]) {
+    if (!/^(utm_[a-z]+|ref)$/.test(name)) url.searchParams.delete(name);
+  }
+  url.hash = '';
+  url.pathname = url.pathname.replace(/^\/projects\/.+/, '/projects/id');
+  return url.href;
+};

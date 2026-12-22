@@ -1,4 +1,5 @@
 import { historyStore } from '../hooks/useHistory';
+import { isOwnKey, scopedKey } from '../lib/accountScope';
 import type { LocalStore } from './localStore';
 import { parseSavedHooks, savedHooksKey } from './savedHooks';
 import {
@@ -14,7 +15,6 @@ import {
 } from './workspace';
 
 const backupApp = 'hooklab';
-const prefix = 'hooklab_';
 
 const stores: LocalStore<unknown>[] = [
   profileStore,
@@ -45,7 +45,7 @@ export const buildBackup = (now: Date = new Date()): string => {
   const data: Record<string, unknown> = {};
   for (const key of [savedHooksKey, ...stores.map((store) => store.key)]) {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = localStorage.getItem(scopedKey(key));
       const value: unknown = raw === null ? null : JSON.parse(raw);
       if (isUsable(key, value)) data[key] = value;
     } catch {
@@ -80,7 +80,7 @@ export const readBackup = (file: string): Map<string, unknown> | null => {
 export const restoreBackup = (backup: Map<string, unknown>): boolean => {
   try {
     for (const [key, value] of backup) {
-      localStorage.setItem(key, JSON.stringify(value));
+      localStorage.setItem(scopedKey(key), JSON.stringify(value));
     }
     return true;
   } catch {
@@ -88,10 +88,11 @@ export const restoreBackup = (backup: Map<string, unknown>): boolean => {
   }
 };
 
+/** Only the current owner's data: a guest can't wipe an account's, or back. */
 export const deleteLocalData = (): void => {
   try {
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith(prefix)) localStorage.removeItem(key);
+      if (isOwnKey(key)) localStorage.removeItem(key);
     }
   } catch {
     /* Storage is blocked, so there is nothing stored to delete. */
