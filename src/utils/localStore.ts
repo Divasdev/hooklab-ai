@@ -1,8 +1,12 @@
+import { onAccountChange, scopedKey } from '../lib/accountScope';
+
 /**
  * Data that lives in this browser. Every page reads the same copy, so a change
- * on one screen shows on the others, and other tabs follow along.
+ * on one screen shows on the others, and other tabs follow along. A guest and
+ * each signed-in account have their own copy; see lib/accountScope.
  */
 export interface LocalStore<T> {
+  /** The guest's key. Accounts use scopedKey(key). */
   readonly key: string;
   get: () => T;
   /** False when the browser refused to save; the value still works until reload. */
@@ -12,6 +16,8 @@ export interface LocalStore<T> {
   getServer: () => T;
   /** Whether a raw stored value (from a backup) is one this store accepts. */
   accepts: (raw: unknown) => boolean;
+  /** Turns anything found in storage into a usable value. */
+  parse: (raw: unknown) => T;
 }
 
 export const createLocalStore = <T>(
@@ -35,7 +41,7 @@ export const createLocalStore = <T>(
   const refresh = (): void => {
     if (unsaved) return;
     try {
-      const stored = window.localStorage.getItem(key);
+      const stored = window.localStorage.getItem(scopedKey(key));
       if (stored === raw) return;
       raw = stored;
       value = stored === null ? empty : parse(JSON.parse(stored) as unknown);
@@ -50,8 +56,16 @@ export const createLocalStore = <T>(
     return value;
   };
   const notify = (): void => listeners.forEach((listener) => listener());
+  // Someone signed in or out: forget the old copy and read the new owner's.
+  onAccountChange(() => {
+    value = empty;
+    raw = null;
+    unsaved = false;
+    refresh();
+    notify();
+  });
   const onStorage = (event: StorageEvent): void => {
-    if (event.key !== key && event.key !== null) return;
+    if (event.key !== scopedKey(key) && event.key !== null) return;
     unsaved = false;
     refresh();
     notify();
@@ -61,6 +75,7 @@ export const createLocalStore = <T>(
     key,
     get,
     getServer: () => empty,
+    parse,
     accepts: (raw) => {
       try {
         return (
@@ -77,8 +92,8 @@ export const createLocalStore = <T>(
         typeof next === 'function' ? (next as (current: T) => T)(value) : next;
       try {
         const text = value === null ? null : JSON.stringify(value);
-        if (text === null) window.localStorage.removeItem(key);
-        else window.localStorage.setItem(key, text);
+        if (text === null) window.localStorage.removeItem(scopedKey(key));
+        else window.localStorage.setItem(scopedKey(key), text);
         raw = text;
         unsaved = false;
       } catch {

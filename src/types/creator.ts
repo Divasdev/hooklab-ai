@@ -42,9 +42,64 @@ export interface VoiceProfile {
   sample: string;
 }
 
+export const personalityTraits = [
+  'educational',
+  'funny',
+  'professional',
+  'conversational',
+  'bold',
+  'emotional',
+  'sarcastic',
+  'motivational',
+  'storytelling',
+  'direct',
+] as const;
+export type PersonalityTrait = (typeof personalityTraits)[number];
+
+export const audienceLevels = [
+  'beginner',
+  'intermediate',
+  'advanced',
+  'mixed',
+] as const;
+export type AudienceLevel = (typeof audienceLevels)[number];
+
+/**
+ * The part of Creator DNA that helps the AI, in the creator's own words. Names,
+ * email, bio and picture are not in it: a prompt doesn't need them.
+ */
+export interface DnaContext {
+  topics?: string[];
+  audience?: string;
+  level?: AudienceLevel;
+  interests?: string[];
+  problems?: string;
+  traits?: PersonalityTrait[];
+  style?: string;
+  phrases?: string[];
+  avoid?: string[];
+  /** Lines the creator likes, cut short. */
+  examples?: string[];
+}
+
+export const dnaLimits = {
+  topics: 14,
+  topic: 60,
+  audience: 200,
+  problems: 400,
+  style: 400,
+  phrases: 8,
+  avoid: 15,
+  phrase: 60,
+  examples: 5,
+  example: 280,
+} as const;
+
 /** What the app knows about the creator, sent along with a request. */
 export interface CreatorContext {
   profile: CreatorProfile;
+  /** Only for people with an account who filled in Creator DNA. */
+  dna?: DnaContext;
   /** Pro only; ignored by the server for free visitors. */
   voice?: VoiceProfile;
   /** Pro only: hooks this creator says performed best. */
