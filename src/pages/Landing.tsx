@@ -9,6 +9,7 @@ import { SiteFooter } from '../components/SiteFooter';
 import { SiteHeader } from '../components/SiteHeader';
 import { homeMeta } from '../config/pages';
 import { site } from '../config/site';
+import { accountsAvailable } from '../config/supabase';
 import {
   compareSample,
   demoHooks,
@@ -18,10 +19,12 @@ import {
 } from '../data/landingDemo';
 import { proPoints } from '../data/plans';
 import { usePageMeta } from '../hooks/usePageMeta';
+import { getAccountId } from '../lib/accountScope';
 import { languages } from '../types/hooks';
 import { planLimits } from '../types/plans';
 import { trackEvent } from '../utils/analytics';
-import { readDraft, writeDraft } from '../utils/draft';
+import { writeDraft } from '../utils/draft';
+import { openingDraft } from '../utils/openingDraft';
 import { parseSharedHook } from '../utils/shareLink';
 
 const minIdeaLength = 20;
@@ -36,7 +39,7 @@ const container = 'mx-auto w-full max-w-[1200px] px-5 sm:px-8';
 const steps = [
   {
     verb: 'Say what you make',
-    body: 'Three questions: what your videos are about, where you post, and the language you speak in them. No account.',
+    body: 'Three questions: what your videos are about, where you post, and the language you speak in them.',
   },
   {
     verb: 'Pick an idea',
@@ -69,6 +72,20 @@ const included = [
     detail:
       'If a line contains a price or a figure you never gave, HookLab points at it, so you never say a made-up number on camera.',
   },
+  ...(accountsAvailable
+    ? [
+        {
+          term: 'Projects',
+          detail:
+            'With a free account, each video keeps its idea, the hooks you tried, the line you picked and your notes in one place.',
+        },
+        {
+          term: 'Creator DNA',
+          detail:
+            'Say who watches, how you talk and which words you never use. With a free account, every hook starts from that, on any device.',
+        },
+      ]
+    : []),
   {
     term: 'What worked',
     detail:
@@ -121,10 +138,11 @@ export default function Landing() {
     }
 
     writeDraft({
-      ...readDraft(),
+      ...openingDraft(getAccountId() !== null, null),
       script: text.slice(0, 3000),
       hookB: '',
       mode: 'generate',
+      projectId: null,
     });
     openApp('hero_idea', '/app/create?run=1');
   };
@@ -140,7 +158,7 @@ export default function Landing() {
         </a>
         <a
           href="#pricing"
-          className="inline-flex min-h-11 items-center rounded-md px-3 text-sm text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber"
+          className={`${accountsAvailable ? 'hidden sm:inline-flex' : 'inline-flex'} min-h-11 items-center rounded-md px-3 text-sm text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber`}
         >
           Pricing
         </a>
@@ -150,6 +168,13 @@ export default function Landing() {
         >
           FAQ
         </a>
+        <Link
+          to="/app/create"
+          onClick={() => trackEvent('landing_cta', { cta: 'nav_studio' })}
+          className="hidden min-h-11 items-center rounded-md px-3 text-sm text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber lg:inline-flex"
+        >
+          Hook Studio
+        </Link>
       </SiteHeader>
 
       <main id="main">
@@ -434,7 +459,9 @@ export default function Landing() {
               <div className="rounded-xl border-2 border-amber bg-surface p-6 sm:p-8">
                 <div className="flex items-baseline justify-between gap-4">
                   <h3 className="font-display text-2xl font-semibold">Free</h3>
-                  <p className="text-sm text-secondary">No account, no card</p>
+                  <p className="text-sm text-secondary">
+                    No card, no sign-up needed
+                  </p>
                 </div>
                 <ul className="mt-6 space-y-3 text-base leading-7 text-secondary">
                   {[
@@ -444,6 +471,11 @@ export default function Landing() {
                     `${free.rewrite} rewrites and ${free.expand} script outlines a day`,
                     'Roast, Compare, results and exports',
                     'English, Hinglish and Hindi',
+                    ...(accountsAvailable
+                      ? [
+                          'Projects and saved hooks on every device, if you sign up',
+                        ]
+                      : []),
                   ].map((line) => (
                     <li key={line} className="flex gap-3">
                       <Check

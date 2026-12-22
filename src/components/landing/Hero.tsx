@@ -161,8 +161,9 @@ export function Hero({ className }: { className: string }) {
           className="hero-item text-pretty mt-5 max-w-[34rem] text-base leading-7 text-secondary sm:text-lg sm:leading-8"
           style={at(160)}
         >
-          HookLab learns what you make, then gives you video ideas that fit,
-          each with a first line and a shot list. In English, Hinglish or Hindi.
+          Your AI-powered content workspace. It learns what you make, then gives
+          you video ideas that fit, each with a first line and a shot list. In
+          English, Hinglish or Hindi.
         </p>
         <h2
           id="hero-types"
@@ -234,7 +235,7 @@ export function Hero({ className }: { className: string }) {
           </li>
         </ul>
         <p className="hero-item mt-5 text-sm text-secondary" style={at(440)}>
-          Free. No sign-up. Works on your phone.
+          Free. No sign-up needed. Works on your phone.
         </p>
       </div>
 

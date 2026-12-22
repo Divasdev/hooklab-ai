@@ -150,9 +150,9 @@ export function HookStrip() {
         {/* The tallest sample sets the height so switching never shifts the page. */}
         <p
           lang={language === 'English' ? 'en' : 'hi'}
-          aria-label={text}
-          className="mt-3 min-h-[3.54em] font-display text-[clamp(1.35rem,4.6vw,1.9rem)] font-semibold leading-[1.18] sm:min-h-[2.36em]"
+          className="relative mt-3 min-h-[3.54em] font-display text-[clamp(1.35rem,4.6vw,1.9rem)] font-semibold leading-[1.18] sm:min-h-[2.36em]"
         >
+          <span className="sr-only">{text}</span>
           {words.map((word, wordIndex) => (
             <span
               key={`${index}-${language}-${wordIndex}`}

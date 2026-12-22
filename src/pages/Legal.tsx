@@ -4,6 +4,7 @@ import { SiteFooter } from '../components/SiteFooter';
 import { SiteHeader } from '../components/SiteHeader';
 import { privacyMeta, termsMeta } from '../config/pages';
 import { site } from '../config/site';
+import { accountsAvailable } from '../config/supabase';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { planLimits } from '../types/plans';
 
@@ -33,13 +34,61 @@ const contact: ReactNode = site.contactEmail ? (
   <>Reach out through the channel where you found HookLab.AI.</>
 );
 
+const accountSections: Section[] = [
+  {
+    heading: 'With an account: what we store',
+    body: (
+      <>
+        Your email address and name, your picture if you add one, your Creator
+        DNA, projects with their notes and hooks, saved hooks, settings, and
+        your history: the scripts you ran and the hooks you got, up to the
+        newest 500 runs. A password is kept only in scrambled (hashed) form, and
+        if you sign in with Google we receive your name, email address and
+        picture link from Google. All of this is held for us by Supabase, which
+        runs our database and sign-in. Each account can only read its own
+        records.
+      </>
+    ),
+  },
+  {
+    heading: 'With an account: what the AI sees',
+    body: (
+      <>
+        Your answers in Creator DNA about your topics, viewers and way of
+        talking, with up to five example lines, are sent with your requests so
+        the result sounds like you. Your name, email address, bio and picture
+        are never sent.
+      </>
+    ),
+  },
+  {
+    heading: 'With an account: what you control',
+    body: (
+      <>
+        In Settings you can stop saving history, clear it, and download
+        everything in one file. You can delete projects and saved hooks at any
+        time. To have the whole account removed, contact us. Work you did before
+        signing in is copied to your account only if you choose to import it.
+        Ideas, chats in Ask, the weekly plan, results, My Voice, unfinished
+        drafts and your Pro key are not in your account; they stay in the
+        browser where you made them. The browser also keeps your sign-in until
+        you sign out.
+      </>
+    ),
+  },
+];
+
 const privacy: Section[] = [
   {
     heading: 'The short version',
     body: (
       <>
-        HookLab.AI works without an account. We do not store the scripts, ideas,
-        questions or hooks you type or get, and we do not sell data about you.
+        HookLab.AI works without an account, and then we do not store the
+        scripts, ideas, questions or hooks you type or get.{' '}
+        {accountsAvailable
+          ? 'If you create an account, your projects, saved hooks, history and Creator DNA are stored in our database so you can open them on any device. '
+          : ''}
+        We do not sell data about you.
       </>
     ),
   },
@@ -51,13 +100,13 @@ const privacy: Section[] = [
         your text is sent to our server and passed to an AI provider to produce
         the result. At the moment that is Google, with its Gemini model. Your
         answers to the setup questions (what you make, where you post, your
-        language and goal) are sent along, so the result fits you. HookLab.AI
-        does not save any of this on its servers or write it to logs. The
-        provider processes it under its own terms. Don't paste anything
-        confidential.
+        language and goal) are sent along, so the result fits you. This step
+        does not save your text or write it to logs. The provider processes it
+        under its own terms. Don't paste anything confidential.
       </>
     ),
   },
+  ...(accountsAvailable ? accountSections : []),
   {
     heading: 'My Voice and results',
     body: (
@@ -70,7 +119,9 @@ const privacy: Section[] = [
     ),
   },
   {
-    heading: 'What stays on your device',
+    heading: accountsAvailable
+      ? 'Without an account: what stays on your device'
+      : 'What stays on your device',
     body: (
       <>
         Your profile, ideas, chat, weekly plan, results, saved hooks, history,
@@ -165,6 +216,21 @@ const terms: Section[] = [
       </>
     ),
   },
+  ...(accountsAvailable
+    ? [
+        {
+          heading: 'Your account',
+          body: (
+            <>
+              An account is free and for one person. Keep your password to
+              yourself, and tell us if someone else gets in. What you store in
+              it stays yours. We may close accounts that are used to break these
+              terms or to harm the service.
+            </>
+          ),
+        },
+      ]
+    : []),
   {
     heading: 'AI output',
     body: (

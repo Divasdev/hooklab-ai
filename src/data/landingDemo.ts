@@ -1,3 +1,4 @@
+import { accountsAvailable } from '../config/supabase';
 import type { HookFramework, HookLanguage } from '../types/hooks';
 
 /**
@@ -157,9 +158,19 @@ export const faqs = [
   },
   {
     question: 'Do you keep my scripts?',
-    answer:
-      "No. Your text goes to an AI model (Google's Gemini) to get an answer, and HookLab doesn't store it. Your profile, ideas, hooks and results stay in your browser. You can save them to a backup file or delete them all on the You page.",
+    answer: accountsAvailable
+      ? "Only if you sign up. Without an account, your text goes to an AI model (Google's Gemini) to get an answer, HookLab doesn't store it, and your ideas, hooks and results stay in your browser. With an account, your projects, saved hooks and history are stored so you can open them on any device. You can switch history off, download everything, or delete what you saved."
+      : "No. Your text goes to an AI model (Google's Gemini) to get an answer, and HookLab doesn't store it. Your profile, ideas, hooks and results stay in your browser. You can save them to a backup file or delete them all on the You page.",
   },
+  ...(accountsAvailable
+    ? [
+        {
+          question: 'Do I need an account?',
+          answer:
+            'No. Ideas, hooks, Roast, Compare and Ask all work without one. A free account adds projects, Creator DNA, and saved hooks and history that follow you to every device. You can bring along what you already made.',
+        },
+      ]
+    : []),
   {
     question: 'Will this make my video go viral?',
     answer:
