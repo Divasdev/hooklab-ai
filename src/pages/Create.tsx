@@ -1,6 +1,6 @@
 import { Flame, PencilLine, Scissors, Wand2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { BackToTop } from '../components/BackToTop';
 import { CompareCard } from '../components/CompareCard';
@@ -13,6 +13,8 @@ import { Notice } from '../components/Notice';
 import { PageHeader } from '../components/PageHeader';
 import { PlatformSelector } from '../components/PlatformSelector';
 import { PreviewHookCard } from '../components/PreviewHookCard';
+import { ActiveProject } from '../components/projects/ActiveProject';
+import { HookProjectControl } from '../components/projects/HookProjectControl';
 import { RoastCard } from '../components/RoastCard';
 import { SayItPractice } from '../components/SayItPractice';
 import { ScriptInput } from '../components/ScriptInput';
@@ -22,12 +24,16 @@ import { SkeletonCard } from '../components/SkeletonCard';
 import { quietButton, textLink } from '../components/styles';
 import { TemplateSheet } from '../components/TemplateSheet';
 import { UsageMeter } from '../components/UsageMeter';
+import { projectPath, readId, studioPath } from '../config/routes';
 import type { ScriptTemplate } from '../data/templates';
 import { useAccount } from '../hooks/useAccount';
-import { useHistory } from '../hooks/useHistory';
+import { useAccountId } from '../hooks/useAccountData';
+import { ownRun, useHistory } from '../hooks/useHistory';
 import { useLocalStore } from '../hooks/useLocalStore';
+import { useProject } from '../hooks/useProjects';
 import { useSavedHooks } from '../hooks/useSavedHooks';
 import { errorMessage } from '../services/api';
+import { cloudMessage } from '../services/cloud';
 import {
   expandHook,
   generateHooks,
@@ -39,7 +45,6 @@ import type {
   Audience,
   CompareHooksResponse,
   GenerateHooksRequest,
-  HistoryEntry,
   HookLanguage,
   HookResult,
   HookWindow,
@@ -51,11 +56,15 @@ import type {
   ScriptOutline as ScriptOutlineData,
   Tone,
 } from '../types/hooks';
+import type { NewProjectHook, Project } from '../types/projects';
+import { projectHandoff } from '../utils/projects';
 import { remaining } from '../utils/account';
 import { trackEvent } from '../utils/analytics';
 import { countEvent } from '../utils/appEvents';
-import { readDraft, writeDraft } from '../utils/draft';
-import type { CreateHandoff } from '../utils/handoff';
+import { defaultsStore } from '../utils/creatorDna';
+import { writeDraft } from '../utils/draft';
+import { openingDraft } from '../utils/openingDraft';
+import type { CreateHandoff, OpenedEntry } from '../utils/handoff';
 import { parseSharedHook, type SharedHook } from '../utils/shareLink';
 import {
   buildCreatorContext,
@@ -75,10 +84,10 @@ const smoothly = (): ScrollBehavior =>
     ? 'auto'
     : 'smooth';
 
-// Links from the home page can preselect a mode or language, or ask for the
-// saved idea to be run straight away (?run=1).
-const readEntryParams = () => {
-  const params = new URLSearchParams(window.location.search);
+// Links can preselect a mode, a language or a project, or ask for the saved
+// idea to be run straight away (?run=1).
+const readEntryParams = (search: string) => {
+  const params = new URLSearchParams(search);
   const mode = params.get('mode');
   const language = params.get('lang');
 
@@ -86,6 +95,7 @@ const readEntryParams = () => {
     mode: modes.find((value) => value === mode),
     language: languages.find((value) => value === language),
     run: params.get('run') === '1',
+    project: readId(params.get('project')),
   };
 };
 
@@ -97,14 +107,28 @@ interface CreateProps {
 
 export function Create({ active, handoff }: CreateProps) {
   const navigate = useNavigate();
+  const { search } = useLocation();
+  const hasAccount = useAccountId() !== '';
   const profile = useLocalStore(profileStore);
+  const defaults = useLocalStore(defaultsStore);
   const posted = useLocalStore(resultsStore);
-  const [initialDraft] = useState(() =>
-    readDraft(
-      profile ? { platform: profile.platform, language: profile.language } : {},
-    ),
+  const [initialDraft] = useState(() => openingDraft(hasAccount, profile));
+  const [entry] = useState(() => readEntryParams(search));
+  /** The project the next hooks are for. The address shows it too. */
+  const [projectId, setProjectId] = useState(
+    hasAccount ? (entry.project ?? initialDraft.projectId) : null,
   );
-  const [entry] = useState(readEntryParams);
+  /** A project opened by its address, whose idea still has to be filled in. */
+  const [projectToFill, setProjectToFill] = useState(
+    hasAccount && entry.project !== initialDraft.projectId
+      ? entry.project
+      : null,
+  );
+  /** The project the text on screen was written for. */
+  const textProject = useRef(initialDraft.projectId);
+  /** The project the results on screen were made for, whatever is chosen now. */
+  const [resultProjectId, setResultProjectId] = useState<string | null>(null);
+  const project = useProject(projectId ?? undefined);
   const [script, setScript] = useState(initialDraft.script);
   const [platform, setPlatform] = useState<Platform>(initialDraft.platform);
   const [tone, setTone] = useState<Tone>(initialDraft.tone);
@@ -154,6 +178,7 @@ export function Create({ active, handoff }: CreateProps) {
     script: string;
     hookB: string;
     mode: Mode;
+    projectId: string | null;
   } | null>(null);
   const [fillIn, setFillIn] = useState('');
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -175,7 +200,8 @@ export function Create({ active, handoff }: CreateProps) {
   const minLength = mode === 'roast' ? 5 : 20;
 
   const canSubmit = useMemo(() => {
-    if (isLoading || cutsLeft === 0) return false;
+    // Until the chosen project's idea is in, the text belongs to another one.
+    if (isLoading || cutsLeft === 0 || projectToFill) return false;
 
     const isHookAValid =
       script.trim().length >= minLength && script.trim().length <= 3000;
@@ -185,7 +211,7 @@ export function Create({ active, handoff }: CreateProps) {
       return isHookAValid && isHookBValid;
     }
     return isHookAValid;
-  }, [script, hookB, isLoading, minLength, mode, cutsLeft]);
+  }, [script, hookB, isLoading, minLength, mode, cutsLeft, projectToFill]);
 
   const sortedHooks = useMemo(
     () =>
@@ -256,6 +282,11 @@ export function Create({ active, handoff }: CreateProps) {
       hookWindow,
       mode,
       niche,
+      projectId: isFinished
+        ? null
+        : projectToFill
+          ? textProject.current
+          : projectId,
     };
 
     if (isFinished) {
@@ -278,18 +309,40 @@ export function Create({ active, handoff }: CreateProps) {
     hookWindow,
     mode,
     niche,
+    projectId,
+    projectToFill,
   ]);
 
+  const projectIdRef = useRef(projectId);
+  const chooseProject = useCallback((id: string | null): void => {
+    // The ref is read by the effect below before the next render.
+    projectIdRef.current = id;
+    setProjectId(id);
+  }, []);
+
   useEffect(() => {
-    // Keep the address bar clean so a refresh doesn't reopen the shared hook
-    // or repeat a run that was asked for from the home page.
-    if (parseSharedHook(window.location.search)) {
+    if (!active) return;
+    const asked = readEntryParams(search);
+    if (asked.mode) setMode(asked.mode);
+    if (asked.language) setLanguage(asked.language);
+    const shared = parseSharedHook(search);
+    if (shared) {
+      setSharedHook(shared);
       trackEvent('shared_link_opened');
     }
-    if (window.location.search) {
-      void navigate('/app/create', { replace: true });
+    if (hasAccount && asked.project && asked.project !== projectIdRef.current) {
+      chooseProject(asked.project);
+      setProjectToFill(asked.project);
     }
-  }, [navigate]);
+    // Keep the address bar clean so a refresh doesn't reopen the shared hook
+    // or repeat a run that was asked for from the home page. The project stays.
+    const address = hasAccount
+      ? studioPath(projectIdRef.current)
+      : '/app/create';
+    if (!address.endsWith(search) || (search === '' && address.includes('?'))) {
+      void navigate(address, { replace: true });
+    }
+  }, [active, search, hasAccount, chooseProject, navigate]);
 
   const hasPreview = previewHooks.length > 0;
   useEffect(() => {
@@ -300,14 +353,23 @@ export function Create({ active, handoff }: CreateProps) {
     element.scrollIntoView({ behavior: smoothly(), block: 'start' });
   }, [hasPreview]);
 
-  // Changing the profile changes what new hooks are written for.
-  const seenProfile = useRef(profile);
+  // Changing the profile changes what new hooks are written for. Work that has
+  // started keeps its settings in an account, where the profile can also change
+  // on another device.
+  const preferred = hasAccount ? defaults : profile;
+  const seenPreferred = useRef(preferred);
+  const hasStarted = hasAccount && Boolean(script.trim() || projectId);
   useEffect(() => {
-    if (!profile || profile === seenProfile.current) return;
-    seenProfile.current = profile;
-    setPlatform(profile.platform);
-    setLanguage(profile.language);
-  }, [profile]);
+    if (!preferred || preferred === seenPreferred.current) return;
+    seenPreferred.current = preferred;
+    if (hasStarted) return;
+    if (preferred.platform) setPlatform(preferred.platform);
+    if (preferred.language) setLanguage(preferred.language);
+    if ('hookWindow' in preferred && preferred.hookWindow) {
+      setHookWindow(preferred.hookWindow);
+    }
+    if ('tone' in preferred && preferred.tone) setTone(preferred.tone);
+  }, [preferred, hasStarted]);
 
   const handleError = (caughtError: unknown): void => {
     if (caughtError instanceof HookLabApiError) {
@@ -353,6 +415,8 @@ export function Create({ active, handoff }: CreateProps) {
       return;
     }
 
+    // Settled now: the project can be switched while the hooks are written.
+    const owner = ownRun(projectId);
     setIsLoading(true);
     setReplaced(null);
     resultVersion.current += 1;
@@ -370,6 +434,7 @@ export function Create({ active, handoff }: CreateProps) {
         request,
         request.mode === 'compare' ? undefined : setPreviewHooks,
       );
+      setResultProjectId(owner.projectId);
 
       if (response.mode === 'compare') {
         setHooks([]);
@@ -378,7 +443,7 @@ export function Create({ active, handoff }: CreateProps) {
         setCompareResult(response.compare);
         setCurrentRequest(request);
         setSuccessfulResultId((currentId) => currentId + 1);
-        saveEntry(request, undefined, undefined, response.compare);
+        saveEntry(request, { compare: response.compare }, owner);
         trackGenerated(request);
       } else if (response.mode === 'roast') {
         setHooks(response.hooks);
@@ -387,7 +452,11 @@ export function Create({ active, handoff }: CreateProps) {
         setCompareResult(null);
         setCurrentRequest(request);
         setSuccessfulResultId((currentId) => currentId + 1);
-        saveEntry(request, response.hooks, response.roast);
+        saveEntry(
+          request,
+          { hooks: response.hooks, roast: response.roast },
+          owner,
+        );
         trackGenerated(request);
       } else {
         setHooks(response.hooks);
@@ -396,7 +465,7 @@ export function Create({ active, handoff }: CreateProps) {
         setCompareResult(null);
         setCurrentRequest(request);
         setSuccessfulResultId((currentId) => currentId + 1);
-        saveEntry(request, response.hooks);
+        saveEntry(request, { hooks: response.hooks }, owner);
         trackGenerated(request);
       }
     } catch (caughtError) {
@@ -549,7 +618,7 @@ export function Create({ active, handoff }: CreateProps) {
     });
   };
 
-  const restoreHistoryEntry = (entry: HistoryEntry): void => {
+  const restoreHistoryEntry = (entry: OpenedEntry): void => {
     resultVersion.current += 1;
     expansionRequests.current.clear();
     setExpandingKeys(new Set());
@@ -568,6 +637,7 @@ export function Create({ active, handoff }: CreateProps) {
     setRoast(entry.roast ?? null);
     setCompareResult(entry.compare ?? null);
     setRoastOriginalHook(entry.roast ? entry.script : '');
+    setResultProjectId(hasAccount ? (entry.projectId ?? null) : null);
     setCurrentRequest({
       script: entry.script,
       hookB: entry.hookB,
@@ -589,7 +659,17 @@ export function Create({ active, handoff }: CreateProps) {
   const applyHandoff = (next: CreateHandoff): void => {
     const isFinished =
       script.trim().length === 0 || script.trim() === currentRequest?.script;
-    setReplaced(isFinished ? null : { script, hookB, mode });
+    setReplaced(
+      isFinished
+        ? null
+        : { script, hookB, mode, projectId: textProject.current },
+    );
+    // Text for one project must never be cut as another one's.
+    const nextProject =
+      (next.kind === 'write' ? next.project?.id : next.entry.projectId) ?? null;
+    textProject.current = hasAccount ? nextProject : null;
+    chooseProject(textProject.current);
+    setProjectToFill(null);
     setFillIn(next.kind === 'write' ? (next.fillIn ?? '') : '');
     setSharedHook(null);
 
@@ -614,6 +694,40 @@ export function Create({ active, handoff }: CreateProps) {
     applyHandoffRef.current(handoff);
   }, [handoff]);
 
+  useEffect(() => {
+    if (!projectId) return;
+    if (project.data && projectToFill === project.data.id) {
+      applyHandoffRef.current(projectHandoff(project.data));
+    } else if (project.error && !project.data) {
+      const previous =
+        textProject.current === projectId ? null : textProject.current;
+      textProject.current = previous;
+      chooseProject(previous);
+      setProjectToFill(null);
+      setSurfaceError(cloudMessage(project.error));
+      void navigate(studioPath(previous), { replace: true });
+    }
+  }, [
+    projectId,
+    projectToFill,
+    project.data,
+    project.error,
+    chooseProject,
+    navigate,
+  ]);
+
+  /** Puts the text on screen in a project, or in none. */
+  const switchProject = (next: Project | null): void => {
+    if (next && !script.trim()) {
+      applyHandoff(projectHandoff(next));
+    } else {
+      textProject.current = next?.id ?? null;
+      chooseProject(textProject.current);
+      setProjectToFill(null);
+    }
+    void navigate(studioPath(next?.id), { replace: true });
+  };
+
   const selectTemplate = (template: ScriptTemplate): void => {
     trackEvent('template_used', { platform: template.defaults.platform });
     setScript(template.script);
@@ -633,6 +747,12 @@ export function Create({ active, handoff }: CreateProps) {
     setInputError(null);
   };
 
+  const projectControl = hasAccount
+    ? (hook: NewProjectHook) => (
+        <HookProjectControl hook={hook} projectId={resultProjectId} />
+      )
+    : undefined;
+
   const hasResults = compareResult !== null || sortedHooks.length > 0;
   const modeHints: Record<Mode, string> = {
     generate: 'Paste your script or video idea. You get 10 hook options.',
@@ -643,7 +763,16 @@ export function Create({ active, handoff }: CreateProps) {
 
   return (
     <div>
-      <PageHeader title="Create" />
+      <PageHeader title={hasAccount ? 'Hook Studio' : 'Create'}>
+        {hasAccount ? (
+          <ActiveProject
+            projectId={projectId}
+            title={project.data?.title}
+            newProject={{ originalIdea: script.trim(), platform }}
+            onChange={switchProject}
+          />
+        ) : null}
+      </PageHeader>
 
       <div className="mt-4 grid gap-8 xl:grid-cols-[24rem_minmax(0,1fr)]">
         <div className="min-w-0 xl:sticky xl:top-6 xl:self-start">
@@ -682,6 +811,13 @@ export function Create({ active, handoff }: CreateProps) {
                       setScript(replaced.script);
                       setHookB(replaced.hookB);
                       setMode(replaced.mode);
+                      if (replaced.projectId !== projectId) {
+                        textProject.current = replaced.projectId;
+                        chooseProject(replaced.projectId);
+                        void navigate(studioPath(replaced.projectId), {
+                          replace: true,
+                        });
+                      }
                       setFillIn('');
                       setReplaced(null);
                     }}
@@ -835,6 +971,9 @@ export function Create({ active, handoff }: CreateProps) {
                       ? `${hooks.length} options · best pick first · scores are AI estimates, not view predictions`
                       : 'Results appear here'}
               </p>
+              {!isLoading && hasResults && resultProjectId ? (
+                <ResultProject projectId={resultProjectId} />
+              ) : null}
             </div>
             {!isLoading && hasResults && currentRequest ? (
               <ExportBar
@@ -885,6 +1024,7 @@ export function Create({ active, handoff }: CreateProps) {
                 hookA={resultHookA}
                 hookB={resultHookB}
                 platform={resultPlatform}
+                projectControl={projectControl}
                 winnerSaved={library.isSaved(winnerHook, resultPlatform)}
                 improvedSaved={library.isSaved(
                   compareResult.improvedHook,
@@ -931,6 +1071,17 @@ export function Create({ active, handoff }: CreateProps) {
                     onSave={() =>
                       library.toggle(hook.text, hook.framework, resultPlatform)
                     }
+                    projectControl={projectControl?.({
+                      text: hook.text,
+                      framework: hook.framework,
+                      platform: resultPlatform,
+                      language: currentRequest?.language,
+                      hookWindow: currentRequest?.hookWindow,
+                      scores: hook.scores,
+                      why: hook.why,
+                      onScreenText: hook.on_screen_text,
+                      visual: hook.visual,
+                    })}
                     canUndo={Boolean(previousHooks[hook.framework])}
                     isRewriting={rewriting.has(hook.framework)}
                     isExpanding={expandingKeys.has(hook.framework)}
@@ -1009,4 +1160,16 @@ export function Create({ active, handoff }: CreateProps) {
       />
     </div>
   );
+}
+
+function ResultProject({ projectId }: { projectId: string }) {
+  const { data } = useProject(projectId);
+  return data ? (
+    <p className="mt-1 text-sm text-secondary">
+      Made for{' '}
+      <Link to={projectPath(projectId)} className={textLink}>
+        {data.title}
+      </Link>
+    </p>
+  ) : null;
 }

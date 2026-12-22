@@ -49,7 +49,6 @@ export function RoastCard({ roast, originalHook }: RoastCardProps) {
           </li>
         ))}
       </ul>
-
     </article>
   );
 }

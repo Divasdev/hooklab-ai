@@ -1,7 +1,8 @@
 import { ChevronDown, Trophy } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import type { CompareHooksResponse, Platform } from '../types/hooks';
+import type { NewProjectHook } from '../types/projects';
 import { HookActions } from './HookActions';
 
 interface CompareCardProps {
@@ -16,6 +17,8 @@ interface CompareCardProps {
   improvedSaved: boolean;
   onSaveWinner: () => void;
   onSaveImproved: () => void;
+  /** For accounts: puts the hook in a project. */
+  projectControl?: (hook: NewProjectHook) => ReactNode;
 }
 
 interface CollapsibleSectionProps {
@@ -74,6 +77,7 @@ export function CompareCard({
   improvedSaved,
   onSaveWinner,
   onSaveImproved,
+  projectControl,
 }: CompareCardProps) {
   const metrics = [
     { name: 'Clarity', data: compare.analysis.clarity },
@@ -109,6 +113,11 @@ export function CompareCard({
             saved={winnerSaved}
             onSave={onSaveWinner}
           />
+          {projectControl?.({
+            text: compare.winner === 'A' ? hookA : hookB,
+            framework: 'COMPARE WINNER',
+            platform,
+          })}
           {onExpandWinner ? (
             <div className="mt-5">
               <button
@@ -185,6 +194,11 @@ export function CompareCard({
             saved={improvedSaved}
             onSave={onSaveImproved}
           />
+          {projectControl?.({
+            text: compare.improvedHook,
+            framework: 'IMPROVED HOOK',
+            platform,
+          })}
         </div>
       </div>
     </div>

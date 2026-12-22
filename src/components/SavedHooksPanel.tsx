@@ -1,6 +1,7 @@
 import { Copy, Download, Flame, Scissors } from 'lucide-react';
 import { useState } from 'react';
 
+import { useAccountId } from '../hooks/useAccountData';
 import { useSavedHooks } from '../hooks/useSavedHooks';
 import { platforms } from '../types/hooks';
 import { copyToClipboard } from '../utils/clipboard';
@@ -10,10 +11,19 @@ import { buildSavedHooksCsv, buildSavedHooksText } from '../utils/savedHooks';
 import { EmptyState } from './EmptyState';
 import { HookActions } from './HookActions';
 import { Notice } from './Notice';
+import { HookProjectControl } from './projects/HookProjectControl';
 import { field, quietButton } from './styles';
+import { SkeletonRows } from './ui/Skeleton';
 
 export function SavedHooksPanel({ onCreate }: { onCreate: OpenCreate }) {
-  const { savedHooks: hooks, error, remove, setLabels } = useSavedHooks();
+  const {
+    savedHooks: hooks,
+    loading,
+    error,
+    remove,
+    setLabels,
+  } = useSavedHooks();
+  const inAccount = useAccountId() !== '';
   const [query, setQuery] = useState('');
   const [platform, setPlatform] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -38,6 +48,7 @@ export function SavedHooksPanel({ onCreate }: { onCreate: OpenCreate }) {
       return next;
     });
 
+  if (loading) return <SkeletonRows label="Loading your saved hooks" />;
   if (hooks.length === 0) {
     return error ? (
       <Notice>{error}</Notice>
@@ -208,6 +219,11 @@ export function SavedHooksPanel({ onCreate }: { onCreate: OpenCreate }) {
                     className={`${field} sm:ml-auto sm:max-w-52`}
                   />
                 </div>
+                {inAccount ? (
+                  <div className="-ml-2">
+                    <HookProjectControl hook={hook} projectId={null} />
+                  </div>
+                ) : null}
               </div>
             </li>
           ))}

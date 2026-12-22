@@ -72,7 +72,7 @@ export function LibraryPage({ onCreate }: { onCreate: OpenCreate }) {
     hooks: useSavedHooks().savedHooks.length,
     ideas: useLocalStore(savedIdeasStore).length,
     results: useLocalStore(resultsStore).length,
-    history: useHistory().entries.length,
+    history: useHistory().total,
   };
 
   return (

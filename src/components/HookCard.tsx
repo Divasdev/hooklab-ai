@@ -17,7 +17,7 @@ import {
   Type,
   Wand2,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { badHookReasons, type BadHookReason } from '../types/events';
 import type {
@@ -51,6 +51,8 @@ interface HookCardProps {
   posted: boolean;
   onPosted: () => void;
   onBad: (reason: BadHookReason) => void;
+  /** For accounts: puts the hook in a project. */
+  projectControl?: ReactNode;
 }
 
 const badReasonLabels: Record<BadHookReason, string> = {
@@ -85,6 +87,7 @@ export function HookCard({
   posted,
   onPosted,
   onBad,
+  projectControl,
 }: HookCardProps) {
   const [contentVisible, setContentVisible] = useState(true);
   const [panel, setPanel] = useState<Panel>(null);
@@ -292,6 +295,8 @@ export function HookCard({
             />
           </button>
         </div>
+
+        {projectControl}
 
         <Reveal open={panel === 'rewrite'} id={`${panelId}-rewrite`}>
           <div className="pt-3">
