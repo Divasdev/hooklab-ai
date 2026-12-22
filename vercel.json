@@ -24,6 +24,73 @@
     {
       "source": "/app/:path*",
       "destination": "/app/index.html"
+    },
+    {
+      "source": "/login",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/signup",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/forgot-password",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/reset-password",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/auth/callback",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/dashboard",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/onboarding",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/studio/hooks",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/projects",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/projects/:projectId",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/creator-profile",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/settings",
+      "destination": "/app/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'none'"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
+      ]
     }
   ]
 }

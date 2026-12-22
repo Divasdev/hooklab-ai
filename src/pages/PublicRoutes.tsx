@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react';
 import { Route, Routes } from 'react-router-dom';
 
+import { accountPaths } from '../config/routes';
+import type { AuthPageKind } from './auth';
 import Landing from './Landing';
 
 interface PublicRoutesProps {
@@ -9,6 +11,7 @@ interface PublicRoutesProps {
   NotFound: ComponentType;
   /** Left out when pages are rendered at build time. */
   App?: ComponentType;
+  AuthPage?: ComponentType<{ kind: AuthPageKind }>;
 }
 
 /**
@@ -20,11 +23,38 @@ export function PublicRoutes({
   NichePage,
   NotFound,
   App,
+  AuthPage,
 }: PublicRoutesProps) {
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
-      {App ? <Route path="/app/*" element={<App />} /> : null}
+      {App ? (
+        // One element for all of them, so the app stays open between pages and
+        // hooks being written are never lost. It decides who may see what.
+        <Route element={<App />}>
+          {['/app/*', ...accountPaths].map((path) => (
+            <Route key={path} path={path} element={null} />
+          ))}
+        </Route>
+      ) : null}
+      {AuthPage ? (
+        <>
+          <Route path="/login" element={<AuthPage key="in" kind="login" />} />
+          <Route path="/signup" element={<AuthPage key="up" kind="signup" />} />
+          <Route
+            path="/forgot-password"
+            element={<AuthPage key="forgot" kind="forgot" />}
+          />
+          <Route
+            path="/reset-password"
+            element={<AuthPage key="reset" kind="reset" />}
+          />
+          <Route
+            path="/auth/callback"
+            element={<AuthPage key="callback" kind="callback" />}
+          />
+        </>
+      ) : null}
       <Route path="/for/:slug" element={<NichePage />} />
       <Route path="/privacy" element={<Legal kind="privacy" />} />
       <Route path="/terms" element={<Legal kind="terms" />} />
