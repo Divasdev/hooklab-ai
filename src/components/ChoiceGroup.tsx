@@ -23,7 +23,7 @@ export function ChoiceGroup<TValue extends string | number>({
     <fieldset className="min-w-0" disabled={disabled}>
       <legend
         className={
-          labelHidden ? 'sr-only' : 'mb-2 text-xs font-medium text-secondary'
+          labelHidden ? 'sr-only' : 'mb-2 text-sm font-medium text-secondary'
         }
       >
         {label}

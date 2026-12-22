@@ -45,8 +45,7 @@ export class ErrorBoundary extends Component<Props, State> {
             This page stopped working
           </h1>
           <p className="mt-2 text-sm leading-6 text-secondary">
-            Reloading usually fixes it. Your saved hooks, ideas and history are
-            still in this browser.
+            Reloading usually fixes it. Everything you saved is still there.
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <button

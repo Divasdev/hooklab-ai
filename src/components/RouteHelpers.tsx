@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 
+import { isAppPath } from '../config/routes';
 import { ErrorBoundary } from './ErrorBoundary';
 
 /** Starts each page at the top; in-page anchors are left alone. */
@@ -9,7 +10,7 @@ export function ScrollToTop() {
 
   useEffect(() => {
     // The app keeps each page's own place.
-    if (!pathname.startsWith('/app')) window.scrollTo(0, 0);
+    if (!isAppPath(pathname)) window.scrollTo(0, 0);
   }, [pathname]);
 
   return null;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { quietButton, secondaryButton } from './styles';
+import { dangerButton, quietButton, secondaryButton } from './styles';
 
 interface ConfirmButtonProps {
   label: string;
@@ -62,7 +62,7 @@ export function ConfirmButton({
           setAsking(false);
           onConfirm();
         }}
-        className="inline-flex min-h-11 items-center rounded-md border border-red/70 px-4 text-sm font-semibold text-red transition hover:bg-red/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
+        className={dangerButton}
       >
         {confirmLabel}
       </button>
