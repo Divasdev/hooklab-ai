@@ -38,6 +38,10 @@ export const subscribeAccount = (listener: () => void): (() => void) => {
 
 export const getAccountState = (): AccountState => state;
 
+const serverState: AccountState = { status: null, licenseKey: '' };
+/** For pages rendered at build time: no plan, no key, no browser. */
+export const getServerAccountState = (): AccountState => serverState;
+
 export const getLicenseKey = (): string => state.licenseKey;
 
 const isAccountStatus = (value: unknown): value is AccountStatus => {

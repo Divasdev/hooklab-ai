@@ -1,14 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
-
 import type {
+  CompareHooksResponse,
   GenerateHooksRequest,
   HistoryEntry,
   HookResult,
   RoastCritique,
-  CompareHooksResponse,
 } from '../types/hooks';
+import { createId, createLocalStore } from '../utils/localStore';
+import { useLocalStore } from './useLocalStore';
 
-const historyKey = 'hooklab_ai_history';
 const maxHistoryEntries = 20;
 
 const isHistoryEntry = (value: unknown): value is HistoryEntry => {
@@ -32,98 +31,56 @@ const isHistoryEntry = (value: unknown): value is HistoryEntry => {
   );
 };
 
-const normalizeHistoryEntry = (entry: HistoryEntry): HistoryEntry => {
-  if (!entry.mode) {
-    return { ...entry, mode: 'generate' };
-  }
+export const historyStore = createLocalStore(
+  'hooklab_ai_history',
+  (value): HistoryEntry[] =>
+    Array.isArray(value)
+      ? value
+          .filter(isHistoryEntry)
+          .map((entry): HistoryEntry =>
+            // Entries from the first version have no mode.
+            entry.mode ? entry : { ...entry, mode: 'generate' },
+          )
+          .slice(0, maxHistoryEntries)
+      : [],
+);
 
-  return entry;
+/** Works after the page has closed too: a finished cut is always kept. */
+const saveEntry = (
+  request: GenerateHooksRequest,
+  hooks?: HookResult[],
+  roast?: RoastCritique,
+  compare?: CompareHooksResponse,
+): void => {
+  // Who the creator is belongs to the profile, not to every old entry.
+  const settings = { ...request };
+  delete settings.creator;
+  historyStore.set((entries) =>
+    [
+      {
+        ...settings,
+        id: createId(),
+        timestamp: Date.now(),
+        hooks,
+        roast,
+        compare,
+      },
+      ...entries,
+    ].slice(0, maxHistoryEntries),
+  );
 };
 
-const readHistory = (): HistoryEntry[] => {
-  try {
-    const raw = window.localStorage.getItem(historyKey);
-
-    if (!raw) {
-      return [];
-    }
-
-    const parsed = JSON.parse(raw) as unknown;
-
-    return Array.isArray(parsed)
-      ? parsed.filter(isHistoryEntry).map(normalizeHistoryEntry)
-      : [];
-  } catch {
-    return [];
-  }
+const deleteEntry = (id: string): void => {
+  historyStore.set((entries) => entries.filter((entry) => entry.id !== id));
 };
 
-const writeHistory = (entries: HistoryEntry[]): void => {
-  try {
-    window.localStorage.setItem(historyKey, JSON.stringify(entries));
-  } catch {
-    // A full or restricted browser store must not discard a successful generation.
-  }
-};
-
-const createId = (): string => {
-  if (typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+const clearEntries = (): void => {
+  historyStore.set([]);
 };
 
 export function useHistory() {
-  const [entries, setEntries] = useState<HistoryEntry[]>([]);
-
-  useEffect(() => {
-    setEntries(readHistory());
-  }, []);
-
-  const saveEntry = useCallback(
-    (
-      request: GenerateHooksRequest,
-      hooks?: HookResult[],
-      roast?: RoastCritique,
-      compare?: CompareHooksResponse,
-    ) => {
-      setEntries((currentEntries) => {
-        const nextEntries = [
-          {
-            id: createId(),
-            timestamp: Date.now(),
-            ...request,
-            hooks,
-            roast,
-            compare,
-          },
-          ...currentEntries,
-        ].slice(0, maxHistoryEntries);
-
-        writeHistory(nextEntries);
-        return nextEntries;
-      });
-    },
-    [],
-  );
-
-  const deleteEntry = useCallback((id: string) => {
-    setEntries((currentEntries) => {
-      const nextEntries = currentEntries.filter((entry) => entry.id !== id);
-
-      writeHistory(nextEntries);
-      return nextEntries;
-    });
-  }, []);
-
-  const clearEntries = useCallback(() => {
-    writeHistory([]);
-    setEntries([]);
-  }, []);
-
   return {
-    entries,
+    entries: useLocalStore(historyStore),
     saveEntry,
     deleteEntry,
     clearEntries,
