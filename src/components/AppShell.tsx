@@ -2,6 +2,7 @@ import {
   CalendarDays,
   Lightbulb,
   Library,
+  LogIn,
   MessageCircle,
   Scissors,
   UserRound,
@@ -10,6 +11,7 @@ import {
 import type { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 
+import { accountsAvailable } from '../config/supabase';
 import { useAccount } from '../hooks/useAccount';
 import { remaining } from '../utils/account';
 
@@ -90,23 +92,42 @@ export function AppShell({ children }: { children: ReactNode }) {
             <UserRound size={18} aria-hidden="true" />
             You
           </NavLink>
+          {accountsAvailable ? (
+            <Link
+              to="/login"
+              className={`flex min-h-11 items-center gap-3 rounded-md px-3 text-sm text-secondary transition-colors hover:bg-white/5 hover:text-primary ${focusRing}`}
+            >
+              <LogIn size={18} aria-hidden="true" />
+              Sign in
+            </Link>
+          ) : null}
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-col">
         <header className="flex items-center justify-between border-b border-border px-4 py-1.5 md:hidden">
           {brand}
-          <NavLink
-            to="/app/you"
-            aria-label="You: profile, voice, plan and data"
-            className={({ isActive }) =>
-              `grid h-11 w-11 place-items-center rounded-md ${focusRing} ${
-                isActive ? 'text-amber' : 'text-secondary'
-              }`
-            }
-          >
-            <UserRound size={20} aria-hidden="true" />
-          </NavLink>
+          <div className="flex items-center gap-1">
+            {accountsAvailable ? (
+              <Link
+                to="/login"
+                className={`inline-flex min-h-11 items-center rounded-md px-3 text-sm text-secondary ${focusRing}`}
+              >
+                Sign in
+              </Link>
+            ) : null}
+            <NavLink
+              to="/app/you"
+              aria-label="You: profile, voice, plan and data"
+              className={({ isActive }) =>
+                `grid h-11 w-11 place-items-center rounded-md ${focusRing} ${
+                  isActive ? 'text-amber' : 'text-secondary'
+                }`
+              }
+            >
+              <UserRound size={20} aria-hidden="true" />
+            </NavLink>
+          </div>
         </header>
 
         <main

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 
+import { useAuth } from '../hooks/useAuth';
 import type { AccountStatus } from '../types/plans';
 import { formatResetIn, remaining } from '../utils/account';
 import { trackEvent } from '../utils/analytics';
@@ -12,6 +13,7 @@ const openPlan = (): void => trackEvent('pro_interest', { source: 'app' });
 
 /** One quiet line under the main button: what is left today, and the plan. */
 export function UsageMeter({ status }: UsageMeterProps) {
+  const inAccount = useAuth().status === 'signedIn';
   const left = remaining(status, 'generate');
   const isPro = status?.plan === 'pro';
   const limit = status?.usage.generate?.limit;
@@ -46,7 +48,11 @@ export function UsageMeter({ status }: UsageMeterProps) {
     <p className="flex flex-wrap items-center justify-center gap-x-2 text-center text-xs text-muted">
       <span>
         {left === null
-          ? 'Free, no sign-up'
+          ? isPro
+            ? 'Pro'
+            : inAccount
+              ? 'Free plan'
+              : 'Free, no sign-up'
           : `${left} of ${limit} ${isPro ? 'Pro' : 'free'} cuts left today`}
       </span>
       <span aria-hidden="true">·</span>
