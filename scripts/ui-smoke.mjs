@@ -618,6 +618,38 @@ const hookTools = async (browser, width) => {
   await page.getByRole('heading', { level: 1 }).waitFor();
   await fits('home');
   await shot('home');
+  const example = (who) =>
+    page.getByText(`Example idea for ${who}`).filter({ visible: true });
+  const heroCard = page.locator('figure').first();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await heroCard.scrollIntoViewIfNeeded();
+  await example('a travel creator').waitFor();
+  const height = (await heroCard.boundingBox()).height;
+  await button('Pause the examples').click();
+  await button('Play the examples').waitFor();
+  await page.getByRole('link', { name: 'Education and exams' }).focus();
+  await example('an education creator').waitFor();
+  await heroCard.getByText('Pause here. What is your answer?').waitFor();
+  assert.equal(
+    (await heroCard.boundingBox()).height,
+    height,
+    'The page does not jump when the example changes',
+  );
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.getByRole('link', { name: 'Gaming' }).focus();
+  await example('a gaming creator').waitFor();
+  assert.equal(
+    await page.evaluate(
+      () =>
+        document
+          .getAnimations()
+          .filter(({ animationName }) => animationName?.startsWith('hero'))
+          .length,
+    ),
+    0,
+    'Nothing in the hero moves for people who asked for less motion',
+  );
+
   const pricing = page.locator('#pricing');
   await eventually(async () =>
     assert.equal(
