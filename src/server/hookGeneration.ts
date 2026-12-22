@@ -29,7 +29,16 @@ import {
   type RoastCritique,
   type Tone,
 } from '../types/hooks.js';
-import type { LimitCode } from '../types/plans.js';
+import { maxNicheLength, type CreatorContext } from '../types/creator.js';
+import type { LimitCode, Plan } from '../types/plans.js';
+import { callClaude, ClaudeCallError, isClaudeModel } from './claude.js';
+import {
+  buildCreatorNotes,
+  cleanLine,
+  isRecord,
+  languageDirections,
+  parseCreatorContext,
+} from './creatorContext.js';
 import {
   compareSchema,
   hooksSchema,
@@ -37,7 +46,11 @@ import {
   roastSchema,
   type GeminiSchema,
 } from './geminiSchemas.js';
-import { extractTopicAnchors, isGenerationGrounded } from './relevance.js';
+import {
+  extractTopicAnchors,
+  findUnsupportedNumbers,
+  isGenerationGrounded,
+} from './relevance.js';
 
 interface GeminiGenerateContentResponse {
   candidates?: Array<{
@@ -62,6 +75,8 @@ export interface RewriteHookHandlerOptions {
   apiKeys: string[];
   body: unknown;
   model?: string;
+  /** Decides whether Pro context (voice, past winners) is used. */
+  plan?: Plan;
 }
 
 export interface HandlerResult<TPayload> {
@@ -70,6 +85,7 @@ export interface HandlerResult<TPayload> {
 }
 
 export const defaultGeminiModel = 'gemini-3.5-flash-lite';
+export const genericError = 'Something went wrong on our end. Try again.';
 export const quotaUnavailableMessage =
   "We couldn't check your allowance. Please try again shortly.";
 export const quotaExhaustedMessage =
@@ -77,9 +93,6 @@ export const quotaExhaustedMessage =
 // A full reply takes ~10s; a stream silent for 8s has stalled and is retried.
 const geminiTimeoutMs = 25_000;
 const geminiStreamIdleMs = 8_000;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isPlatform = (value: unknown): value is Platform =>
   typeof value === 'string' && platforms.includes(value as Platform);
@@ -201,6 +214,32 @@ const parseHookItem = (
     on_screen_text: optionalText(item.on_screen_text, 80),
     visual: optionalText(item.visual, 200),
   };
+};
+
+const withNumberCheck = <T extends { text: string }>(
+  source: string,
+  hook: T,
+): T & { check_numbers?: string[] } => {
+  const numbers = findUnsupportedNumbers(source, hook.text);
+  return numbers.length > 0 ? { ...hook, check_numbers: numbers } : hook;
+};
+
+/**
+ * Marks invented numbers, and moves "best pick" off a hook that has one when
+ * a clean hook is available: the default choice must be safe to say as it is.
+ */
+const checkNumbers = (source: string, hooks: HookResult[]): HookResult[] => {
+  const checked: HookResult[] = hooks.map((hook) =>
+    withNumberCheck(source, hook),
+  );
+  const clean = checked.filter((hook) => !hook.check_numbers);
+  if (clean.length === 0 || clean.some((hook) => hook.best_pick)) {
+    return checked;
+  }
+  const best = clean.reduce((top, hook) =>
+    averageScore(hook) > averageScore(top) ? hook : top,
+  );
+  return checked.map((hook) => ({ ...hook, best_pick: hook === best }));
 };
 
 const averageScore = (hook: HookResult): number =>
@@ -492,26 +531,30 @@ const parseComparePayload = (rawText: string): CompareHooksResponse | null => {
   };
 };
 
-export const maxNicheLength = 60;
-
-// The niche is user text placed inside a prompt: keep it short and on one line.
-export const normalizeNiche = (value: unknown): string | undefined => {
-  if (typeof value !== 'string') return undefined;
-  const cleaned = value
-    .replace(/[\r\n\t"`]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, maxNicheLength);
-  return cleaned.length > 0 ? cleaned : undefined;
-};
+export const normalizeNiche = (value: unknown): string | undefined =>
+  cleanLine(value, maxNicheLength) || undefined;
 
 const nicheLine = (request: GenerateHooksRequest): string =>
   request.niche
     ? `\nNICHE: "${request.niche}" — use the vocabulary and reference points this niche's viewers recognise. The SOURCE topic still wins if they differ.`
     : '';
 
+const creatorField = (
+  value: unknown,
+  plan: Plan,
+): { creator?: CreatorContext } => {
+  const creator = parseCreatorContext(value, plan);
+  return creator ? { creator } : {};
+};
+
+const creatorBlock = (creator: CreatorContext | undefined): string => {
+  const notes = buildCreatorNotes(creator);
+  return notes ? `\n${notes}\n` : '';
+};
+
 const validateGenerateBody = (
   body: unknown,
+  plan: Plan,
 ): GenerateHooksRequest | { error: string } => {
   if (!isRecord(body)) {
     return { error: 'Invalid request body.' };
@@ -579,11 +622,13 @@ const validateGenerateBody = (
     language: body.language,
     hookWindow: body.hookWindow,
     mode,
+    ...creatorField(body.creator, plan),
   };
 };
 
 const validateRewriteBody = (
   body: unknown,
+  plan: Plan,
 ): RewriteHookRequest | { error: string } => {
   if (!isRecord(body)) {
     return { error: 'Invalid request body.' };
@@ -612,6 +657,7 @@ const validateRewriteBody = (
     direction: body.direction,
     platform: body.platform,
     hookWindow: body.hookWindow,
+    ...creatorField(body.creator, plan),
   };
 };
 
@@ -632,6 +678,8 @@ const toneDirections: Record<Tone, string> = {
 };
 
 const audienceDirections: Record<Audience, string> = {
+  Everyone:
+    'General viewers interested in this topic. Assume no background knowledge.',
   Beginners: 'Instantly understandable. No jargon.',
   Creators: 'Speak to creators and video editors.',
   Business: 'Focus on revenue, systems, or leverage.',
@@ -645,12 +693,13 @@ const intensityDirections: Record<Intensity, string> = {
   Aggressive: 'No mercy. Maximum tension. Push every boundary.',
 };
 
-const languageDirections: Record<HookLanguage, string> = {
-  English: 'Write in fluent English.',
-  Hinglish:
-    'Write in natural Hinglish — the way Indian creators actually speak on YouTube and Instagram. Mix Hindi and English naturally. NOT translated Hindi. Real internet Hinglish.',
-  Hindi: 'Write entirely in Hindi using Devanagari script. Proper grammar.',
-};
+const numberRules = `- Do not add prices, percentages, dates, durations, counts or statistics that are not in the source. If the source has no number, STAT SHOCK must use a surprising fact or comparison taken from the source, without a figure.`;
+
+// Without this the model rewords one sentence ten times.
+const varietyRules = `- The 10 hooks must be 10 different openings, not one sentence reworded. No two may share a clause or start with the same three words. Do not repeat the source's main claim word for word in more than two of them.
+- Spread them over different details of the source: the result, the mistake, the moment it happened, what it cost, who it is for, what surprised the speaker, what everyone else does. At least five hooks must open on a detail other than the main claim.
+- Write each one the way a person says it out loud: short, one idea, no filler such as "you won't believe".
+- Leave the viewer waiting for something. Do not give the whole answer in the hook.`;
 
 const overlayRules = `- "on_screen_text" is the caption overlay for the first frame: at most 8 words, readable with sound off, complementing (not repeating word for word) the spoken hook. Use the same language as the hook.
 - "visual" is one short sentence describing what the viewer sees in the first second. It must be filmable by a solo creator with a phone and match the source topic.`;
@@ -674,7 +723,7 @@ TONE: ${request.tone} — ${toneDirections[request.tone] ?? 'Engaging and clear.
 AUDIENCE: ${request.audience} — ${audienceDirections[request.audience]}${nicheLine(request)}
 INTENSITY: ${request.intensity} — ${intensityDirections[request.intensity] ?? 'Confident and direct.'}
 LANGUAGE: ${languageDirections[request.language] ?? 'Write in English.'}
-
+${creatorBlock(request.creator)}
 YOUR TASK:
 Rewrite the given script's opening hook in 10 different frameworks.
 Source-topic anchors to preserve where natural: ${extractTopicAnchors(request.script).join(', ')}
@@ -690,6 +739,8 @@ CRITICAL RULES:
 - Set exactly one item to "best_pick": true. Pick the strongest default choice for ${request.platform}.
 - Keep every hook short enough to say inside ${request.hookWindow} seconds.
 - Every hook should include at least one concrete source-specific noun, entity, or fact when natural.
+${numberRules}
+${varietyRules}
 - "why" is one short sentence (at most 15 words) naming the attention mechanism. Specific to this hook, not generic praise.
 - Scores must be integers from 0 to 100.
 - Score curiosity by unanswered tension, clarity by instant understanding, scroll_stop by pause power, and platform_fit by pacing match.
@@ -741,7 +792,7 @@ Rewrite one existing ${request.framework} hook for ${request.platform}.
 Direction: ${request.direction}
 Hook window: ${request.hookWindow} seconds
 Platform direction: ${platformDirections[request.platform]}
-
+${creatorBlock(request.creator)}
 Return strict JSON only. No markdown fences, no preamble, no commentary.
 Return exactly this shape:
 {
@@ -761,6 +812,7 @@ Rules:
 - Preserve the original hook's language and audience cues.
 - Keep the hook short enough to say inside ${request.hookWindow} seconds.
 - Apply the direction clearly without changing the framework.
+- Keep every fact as it is. Do not add prices, percentages, counts or other numbers that are not in the hook.
 ${overlayRules}
 - "why" is one short sentence (at most 15 words) naming the attention mechanism.
 - Scores must be integers from 0 to 100.
@@ -797,7 +849,7 @@ Tone direction: ${toneDirections[request.tone]}
 Audience direction: ${audienceDirections[request.audience]}${nicheLine(request)}
 Intensity direction: ${intensityDirections[request.intensity]}
 Language direction: ${languageDirections[request.language]}
-
+${creatorBlock(request.creator)}
 Return strict JSON only. No markdown fences, no preamble, no commentary.
 Return exactly this shape:
 {
@@ -843,7 +895,8 @@ Hooks rules:
 - Keep every hook short enough to say inside ${request.hookWindow} seconds.
 - Every hook must clearly be a rewrite of the EXISTING HOOK, not a generic hook template.
 - Every hook should include at least one concrete source-specific noun, entity, or fact when natural.
-- Do not add unsupported numeric claims. Reuse only numbers/facts already present in the EXISTING HOOK.
+${numberRules}
+${varietyRules}
 - "why" is one short sentence (at most 15 words) naming the attention mechanism, not generic praise.
 - Scores must be integers from 0 to 100.
 - Score curiosity by unanswered tension, clarity by instant understanding, scroll_stop by pause power, and platform_fit by pacing match.
@@ -885,14 +938,14 @@ Avoid generic motivational advice.
 
 CRITICAL RULES:
 1. You MUST pick a winner ("A" or "B"). Do not hedge. Do not say "both are good". If confidence is low, still pick one and explain why.
-2. The "improvedHook" MUST be an original, superior hook that combines the best parts of both or uses a stronger framework. It must preserve the exact topic and facts.
+2. The "improvedHook" MUST be an original, superior hook that combines the best parts of both or uses a stronger framework. It must preserve the exact topic and facts, and must not add numbers that are not in Hook A or Hook B.
 
 Platform: ${request.platform}
 Tone: ${request.tone}
 Audience: ${request.audience}${nicheLine(request)}
 Intensity: ${request.intensity}
-Language: ${request.language}
-
+Language: ${languageDirections[request.language]}
+${creatorBlock(request.creator)}
 Return strict JSON only. No markdown fences, no preamble, no commentary.
 Return exactly this shape:
 {
@@ -979,6 +1032,8 @@ export interface GeminiCallOptions {
   schema?: GeminiSchema;
   /** When set, the reply is streamed and called with the accumulated text. */
   onText?: (accumulatedText: string) => void;
+  /** Raised for long replies such as a week of videos in Devanagari. */
+  maxOutputTokens?: number;
 }
 
 const readGeminiError = async (response: Response): Promise<never> => {
@@ -1098,7 +1153,7 @@ const callGemini = async (
           ],
           generationConfig: {
             // Headroom for Devanagari output, which uses more tokens per word.
-            maxOutputTokens: 4096,
+            maxOutputTokens: options.maxOutputTokens ?? 4096,
             temperature: 0.7,
             responseMimeType: 'application/json',
             ...(options.schema ? { responseSchema: options.schema } : {}),
@@ -1140,6 +1195,69 @@ const callGemini = async (
   } finally {
     clearTimeout(totalTimer);
     clearTimeout(idleTimer);
+  }
+};
+
+/**
+ * What a visitor sees when the AI provider fails. The provider's own message
+ * can mention keys or billing, so it is never passed on.
+ */
+// The AI is overloaded or restarting; the same call often works moments later.
+const isOverloaded = (status: number): boolean =>
+  status === 500 || status === 502 || status === 503;
+
+const overloadPausesMs = [1000, 2500];
+
+/**
+ * False when asking again is pointless: a 4xx would be refused again, and an
+ * overloaded AI has already had its pauses and extra tries by then.
+ */
+export const isWorthRepeating = (status: number): boolean =>
+  status >= 500 && !isOverloaded(status);
+
+export const upstreamFailure = (status: number): HandlerResult<never> => ({
+  status: 502,
+  payload: {
+    error:
+      status === 504
+        ? 'The AI took too long to respond. Please try again.'
+        : isOverloaded(status)
+          ? 'The AI is very busy right now. Please try again in a minute.'
+          : genericError,
+  },
+});
+
+export const missingKeyFailure: HandlerResult<never> = {
+  status: 500,
+  payload: { error: 'The AI model is not set up on this server.' },
+};
+
+/** One attempt on whichever provider the configured model belongs to. */
+const callModel = async (
+  apiKey: string,
+  model: string,
+  systemPrompt: string,
+  userPrompt: string,
+  options: GeminiCallOptions,
+): Promise<string | null> => {
+  if (!isClaudeModel(model)) {
+    return callGemini(apiKey, model, systemPrompt, userPrompt, options);
+  }
+  try {
+    return await callClaude({
+      apiKey,
+      model,
+      systemPrompt,
+      userPrompt,
+      schema: options.schema,
+      onText: options.onText,
+      timeoutMs: geminiTimeoutMs,
+    });
+  } catch (error) {
+    if (error instanceof ClaudeCallError) {
+      throw new GeminiApiError(error.status, error.message, error.retryAfterMs);
+    }
+    throw error;
   }
 };
 
@@ -1188,13 +1306,26 @@ export const callGeminiWithRotation = async (
   );
 
   console.info(
-    `[HookLab] Starting Gemini call. Keys ready: ${readyKeys.length}/${apiKeys.length}. Model: ${model}`,
+    `[HookLab] Starting model call. Keys ready: ${readyKeys.length}/${apiKeys.length}. Model: ${model}`,
   );
 
   if (apiKeys.length > 0 && readyKeys.length === 0) {
     console.warn('[HookLab] Every key is resting after a rate limit.');
     throw new ModelLimitError();
   }
+
+  let pauses = 0;
+  let textArrived = false;
+  const { onText } = options;
+  const callOptions: GeminiCallOptions = onText
+    ? {
+        ...options,
+        onText: (text) => {
+          textArrived = true;
+          onText(text);
+        },
+      }
+    : options;
 
   for (let i = 0; i < readyKeys.length; i += 1) {
     // Every outbound call, including key rotation and schema retries, must
@@ -1208,12 +1339,12 @@ export const callGeminiWithRotation = async (
     const start = Date.now();
 
     try {
-      const text = await callGemini(
+      const text = await callModel(
         key,
         model,
         systemPrompt,
         userPrompt,
-        options,
+        callOptions,
       );
       keyCooldowns.delete(key);
       console.info(
@@ -1224,6 +1355,23 @@ export const callGeminiWithRotation = async (
       if (err instanceof GeminiApiError && err.status === 429) {
         restKey(key, err.retryAfterMs);
         console.warn(`[HookLab] 429 on key ${i + 1}. Resting it and rotating.`);
+        continue;
+      }
+      // Another key wouldn't help: they all reach the same overloaded AI. Once
+      // hooks are on screen, starting over is the caller's decision.
+      if (
+        err instanceof GeminiApiError &&
+        isOverloaded(err.status) &&
+        !textArrived &&
+        pauses < overloadPausesMs.length
+      ) {
+        const pause = overloadPausesMs[pauses];
+        pauses += 1;
+        console.warn(
+          `[HookLab] The AI is busy (${err.status}). Trying again in ${pause}ms.`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, pause));
+        i -= 1;
         continue;
       }
       if (err instanceof GeminiApiError) {
@@ -1252,11 +1400,12 @@ export const createGenerateHooksResponse = async ({
   reserveAttempt,
   body,
   model = defaultGeminiModel,
+  plan = 'free',
   onEvent,
 }: GenerateHooksHandlerOptions): Promise<
   HandlerResult<GenerateHooksResponse>
 > => {
-  const request = validateGenerateBody(body);
+  const request = validateGenerateBody(body, plan);
 
   if ('error' in request) {
     console.warn(`[HookLab] Invalid generate request: ${request.error}`);
@@ -1268,11 +1417,8 @@ export const createGenerateHooksResponse = async ({
   );
 
   if (apiKeys.length === 0) {
-    console.error('[HookLab] Generate failed before Gemini call: no API keys.');
-    return {
-      status: 500,
-      payload: { error: 'Server is missing the Gemini API key.' },
-    };
+    console.error('[HookLab] Generate failed: no AI key is set.');
+    return missingKeyFailure;
   }
 
   // Streams each finished hook to the client; a retry clears what was shown.
@@ -1299,7 +1445,7 @@ export const createGenerateHooksResponse = async ({
 
   try {
     let generatedHooks: GenerateHooksResponse | null = null;
-    let geminiError: { status: number; message: string } | null = null;
+    let geminiError: { status: number } | null = null;
 
     if (request.mode === 'compare') {
       for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -1323,7 +1469,8 @@ export const createGenerateHooksResponse = async ({
         } catch (err) {
           if (err instanceof ModelLimitError) return err.toResult();
           if (err instanceof GeminiApiError) {
-            geminiError = { status: err.status, message: err.message };
+            geminiError = { status: err.status };
+            if (!isWorthRepeating(err.status)) break;
           } else {
             throw err;
           }
@@ -1353,7 +1500,7 @@ export const createGenerateHooksResponse = async ({
           ) {
             generatedHooks = {
               mode: 'roast',
-              hooks: parsedRoast.hooks,
+              hooks: checkNumbers(request.script, parsedRoast.hooks),
               roast: parsedRoast.roast,
             };
             break;
@@ -1364,7 +1511,8 @@ export const createGenerateHooksResponse = async ({
         } catch (err) {
           if (err instanceof ModelLimitError) return err.toResult();
           if (err instanceof GeminiApiError) {
-            geminiError = { status: err.status, message: err.message };
+            geminiError = { status: err.status };
+            if (!isWorthRepeating(err.status)) break;
           } else {
             throw err;
           }
@@ -1391,7 +1539,10 @@ export const createGenerateHooksResponse = async ({
               hooks: parsedHooks.hooks,
             })
           ) {
-            generatedHooks = { mode: 'generate', hooks: parsedHooks.hooks };
+            generatedHooks = {
+              mode: 'generate',
+              hooks: checkNumbers(request.script, parsedHooks.hooks),
+            };
             break;
           }
           console.warn(
@@ -1400,7 +1551,8 @@ export const createGenerateHooksResponse = async ({
         } catch (err) {
           if (err instanceof ModelLimitError) return err.toResult();
           if (err instanceof GeminiApiError) {
-            geminiError = { status: err.status, message: err.message };
+            geminiError = { status: err.status };
+            if (!isWorthRepeating(err.status)) break;
           } else {
             throw err;
           }
@@ -1413,21 +1565,14 @@ export const createGenerateHooksResponse = async ({
         console.error(
           `[HookLab] Returning Gemini error to client. status=${geminiError.status}`,
         );
-        return {
-          status: geminiError.status === 400 ? 400 : 502,
-          payload: {
-            error:
-              geminiError.message ||
-              'Something went wrong on our end. Try again.',
-          },
-        };
+        return upstreamFailure(geminiError.status);
       }
       console.error(
         '[HookLab] Returning generic 502: Gemini response could not be parsed or grounded.',
       );
       return {
         status: 502,
-        payload: { error: 'Something went wrong on our end. Try again.' },
+        payload: { error: genericError },
       };
     }
 
@@ -1436,7 +1581,7 @@ export const createGenerateHooksResponse = async ({
     console.error('[HookLab] Unhandled generate failure.');
     return {
       status: 502,
-      payload: { error: 'Something went wrong on our end. Try again.' },
+      payload: { error: genericError },
     };
   }
 };
@@ -1446,8 +1591,9 @@ export const createRewriteHookResponse = async ({
   reserveAttempt,
   body,
   model = defaultGeminiModel,
+  plan = 'free',
 }: RewriteHookHandlerOptions): Promise<HandlerResult<RewriteHookResponse>> => {
-  const request = validateRewriteBody(body);
+  const request = validateRewriteBody(body, plan);
 
   if ('error' in request) {
     console.warn(`[HookLab] Invalid rewrite request: ${request.error}`);
@@ -1459,11 +1605,8 @@ export const createRewriteHookResponse = async ({
   );
 
   if (apiKeys.length === 0) {
-    console.error('[HookLab] Rewrite failed before Gemini call: no API keys.');
-    return {
-      status: 500,
-      payload: { error: 'Server is missing the Gemini API key.' },
-    };
+    console.error('[HookLab] Rewrite failed: no AI key is set.');
+    return missingKeyFailure;
   }
 
   try {
@@ -1480,28 +1623,26 @@ export const createRewriteHookResponse = async ({
       console.error('[HookLab] Rewrite payload parse failed.');
       return {
         status: 502,
-        payload: { error: 'Something went wrong on our end. Try again.' },
+        payload: { error: genericError },
       };
     }
 
-    return { status: 200, payload: rewrittenHook };
+    return {
+      status: 200,
+      payload: withNumberCheck(request.hook, rewrittenHook),
+    };
   } catch (err) {
     if (err instanceof ModelLimitError) return err.toResult();
     if (err instanceof GeminiApiError) {
       console.error(
         `[HookLab] Returning rewrite Gemini error to client. status=${err.status}`,
       );
-      return {
-        status: err.status === 400 ? 400 : 502,
-        payload: {
-          error: err.message || 'Something went wrong on our end. Try again.',
-        },
-      };
+      return upstreamFailure(err.status);
     }
     console.error('[HookLab] Unhandled rewrite failure.');
     return {
       status: 502,
-      payload: { error: 'Something went wrong on our end. Try again.' },
+      payload: { error: genericError },
     };
   }
 };

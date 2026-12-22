@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { MeteredAction } from '../types/plans.js';
+import { defaultClaudeModel, isClaudeModel } from './claude.js';
 import {
   defaultGeminiModel,
   quotaUnavailableMessage,
@@ -31,6 +33,27 @@ export const getApiKeys = (env: Env = process.env): string[] =>
 export const getGeminiModel = (env: Env = process.env): string =>
   env.GEMINI_MODEL?.trim() || defaultGeminiModel;
 
+export interface ModelConfig {
+  apiKeys: string[];
+  model: string;
+}
+
+/**
+ * Gemini unless AI_PROVIDER=claude and a Claude key are both set, so a half
+ * finished switch keeps the site running on the provider that works.
+ */
+export const getModelConfig = (env: Env = process.env): ModelConfig => {
+  const claudeKey = env.ANTHROPIC_API_KEY?.trim();
+  if (env.AI_PROVIDER?.trim().toLowerCase() === 'claude' && claudeKey) {
+    const model = env.CLAUDE_MODEL?.trim() ?? '';
+    return {
+      apiKeys: [claudeKey],
+      model: isClaudeModel(model) ? model : defaultClaudeModel,
+    };
+  }
+  return { apiKeys: getApiKeys(env), model: getGeminiModel(env) };
+};
+
 const firstHeader = (value: string | string[] | undefined): string =>
   (Array.isArray(value) ? value[0] : value)?.split(',')[0]?.trim() ?? '';
 
@@ -42,6 +65,34 @@ export const getRequestIp = (request: IncomingMessage): string =>
 export const licenseHeader = 'x-hooklab-license';
 export const usageHeader = 'X-HookLab-Usage';
 
+export const browserCookie = 'hl_id';
+const oneYearSeconds = 31_536_000;
+
+const readBrowserId = (request: IncomingMessage): string | undefined =>
+  new RegExp(`(?:^|;\\s*)${browserCookie}=([a-f0-9]{32})(?:;|$)`).exec(
+    request.headers.cookie ?? '',
+  )?.[1];
+
+/**
+ * Gives a new browser its random id. This request still counts against the
+ * connection: a client that ignores cookies must not get a fresh allowance
+ * each time.
+ */
+export const rememberBrowser = (
+  request: IncomingMessage,
+  response: ServerResponse,
+): void => {
+  if (readBrowserId(request)) return;
+  const secure =
+    firstHeader(request.headers['x-forwarded-proto']) === 'https'
+      ? '; Secure'
+      : '';
+  response.setHeader(
+    'Set-Cookie',
+    `${browserCookie}=${randomBytes(16).toString('hex')}; Path=/; Max-Age=${oneYearSeconds}; HttpOnly; SameSite=Lax${secure}`,
+  );
+};
+
 export const getVisitor = (
   request: IncomingMessage,
   env: Env = process.env,
@@ -50,6 +101,7 @@ export const getVisitor = (
     {
       ip: getRequestIp(request),
       licenseKey: firstHeader(request.headers[licenseHeader]) || undefined,
+      browserId: readBrowserId(request),
     },
     env,
   );
@@ -129,15 +181,16 @@ export const withQuota = async (
   response: ServerResponse,
   run: (
     reserveAttempt: () => Promise<boolean>,
+    visitor: Visitor,
   ) => Promise<{ status: number; payload: unknown; streamed?: boolean }>,
 ): Promise<void> => {
-  const reservation = await reserve(action, getVisitor(request)).catch(
-    () => null,
-  );
+  const visitor = getVisitor(request);
+  rememberBrowser(request, response);
+  const reservation = await reserve(action, visitor).catch(() => null);
   if (!reservation) return quotaUnavailable(response);
 
   if (!reservation.ok) {
-    sendJson(response, 429, {
+    sendJson(response, reservation.code === 'pro_only' ? 403 : 429, {
       error: reservation.message,
       code: reservation.code,
       ...(reservation.usage ? { usage: reservation.usage } : {}),
@@ -149,7 +202,7 @@ export const withQuota = async (
 
   let result: Awaited<ReturnType<typeof run>> | undefined;
   try {
-    result = await run(reservation.reserveAttempt);
+    result = await run(reservation.reserveAttempt, visitor);
   } finally {
     await reservation.release(result?.status ?? 500).catch(() => {
       // A lost reply could mean the refund succeeded. Never retry a decrement.

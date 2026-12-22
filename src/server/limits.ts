@@ -10,6 +10,7 @@ import {
   type UsageSnapshot,
 } from '../types/plans.js';
 import {
+  isLicenseSecretUsable,
   licenseErrorMessages,
   verifyLicenseKey,
   type LicenseCheck,
@@ -21,9 +22,12 @@ interface Claim {
   burst: string;
   daily: string;
   global: string;
+  /** Counts everyone on one connection; only set for free visitors. */
+  shared?: string;
   burstLimit: number;
   limit: number;
   budget: number;
+  sharedLimit?: number;
 }
 
 /** Check and reserve in a single operation, including under concurrent load. */
@@ -66,16 +70,28 @@ export const createMemoryStore = (
   };
 
   return {
-    claim: ({ burst, daily, global, burstLimit, limit, budget }) => {
+    claim: ({
+      burst,
+      daily,
+      global,
+      shared,
+      burstLimit,
+      limit,
+      budget,
+      sharedLimit = 0,
+    }) => {
       if (incr(burst, burstTtl) > burstLimit)
         return Promise.resolve('slow_down');
       if ((live(daily)?.count ?? 0) >= limit)
         return Promise.resolve('daily_limit');
+      if (shared && (live(shared)?.count ?? 0) >= sharedLimit)
+        return Promise.resolve('shared_network');
       if (budget > 0) {
         if ((live(global)?.count ?? 0) >= budget)
           return Promise.resolve('busy');
         incr(global, twoDaysSeconds);
       }
+      if (shared) incr(shared, twoDaysSeconds);
       return Promise.resolve(incr(daily, twoDaysSeconds));
     },
     claimRetry: (global, budget) => {
@@ -141,7 +157,7 @@ export const upstashPipeline = async (
 };
 
 // One round trip to the primary. A pipeline of individual increments cannot
-// check all three limits atomically, especially when two functions cold start.
+// check all the limits atomically, especially when two functions cold start.
 const incrementScript = `
 local function increment(key, ttl)
   local count = redis.call('INCR', key)
@@ -154,11 +170,15 @@ const claimScript = `${incrementScript}
 if increment(KEYS[1], ARGV[4]) > tonumber(ARGV[1]) then return 'slow_down' end
 local daily = tonumber(redis.call('GET', KEYS[2]) or '0')
 if daily >= tonumber(ARGV[2]) then return 'daily_limit' end
+if KEYS[4] and tonumber(redis.call('GET', KEYS[4]) or '0') >= tonumber(ARGV[6]) then
+  return 'shared_network'
+end
 local budget = tonumber(ARGV[3])
 if budget > 0 then
   if tonumber(redis.call('GET', KEYS[3]) or '0') >= budget then return 'busy' end
   increment(KEYS[3], ARGV[5])
 end
+if KEYS[4] then increment(KEYS[4], ARGV[5]) end
 return increment(KEYS[2], ARGV[5])
 `;
 
@@ -184,14 +204,24 @@ const createUpstashStore = (config: UpstashConfig): CounterStore => {
   };
 
   return {
-    claim: async ({ burst, daily, global, burstLimit, limit, budget }) => {
+    claim: async ({
+      burst,
+      daily,
+      global,
+      shared,
+      burstLimit,
+      limit,
+      budget,
+      sharedLimit = 0,
+    }) => {
       const result = await run(
         claimScript,
-        [burst, daily, global],
-        [burstLimit, limit, budget, burstTtl, twoDaysSeconds],
+        [burst, daily, global, ...(shared ? [shared] : [])],
+        [burstLimit, limit, budget, burstTtl, twoDaysSeconds, sharedLimit],
       );
       if (
         result === 'daily_limit' ||
+        result === 'shared_network' ||
         result === 'slow_down' ||
         result === 'busy'
       ) {
@@ -254,6 +284,8 @@ export interface Visitor {
   plan: Plan;
   /** Hashed; raw IP addresses and keys are never written to the store. */
   id: string;
+  /** The hashed connection of a free visitor, shared by a home or campus. */
+  network?: string;
   license?: Extract<LicenseCheck, { ok: true }>;
   licenseError?: string;
 }
@@ -261,14 +293,22 @@ export interface Visitor {
 const hash = (value: string): string =>
   createHash('sha256').update(value).digest('hex').slice(0, 24);
 
+/**
+ * Free visitors are told apart by a random browser cookie, so two people on
+ * one Wi-Fi or mobile network don't use up each other's allowance. Without the
+ * cookie the connection itself is the visitor.
+ */
 export const resolveVisitor = (
-  input: { ip: string; licenseKey?: string },
+  input: { ip: string; licenseKey?: string; browserId?: string },
   env: Env = process.env,
   now: number = Date.now(),
 ): Visitor => {
+  const salt = env.LICENSE_SECRET ?? 'hooklab';
+  const network = `ip_${hash(`${salt}:${input.ip}`)}`;
   const anonymous: Visitor = {
     plan: 'free',
-    id: `ip_${hash(`${env.LICENSE_SECRET ?? 'hooklab'}:${input.ip}`)}`,
+    id: input.browserId ? `b_${hash(`${salt}:${input.browserId}`)}` : network,
+    network,
   };
   if (!input.licenseKey) return anonymous;
 
@@ -298,6 +338,8 @@ export const nextResetAt = (now: number): number => {
 
 const dailyKey = (now: number, action: MeteredAction, visitor: Visitor) =>
   `hl:d:${dayOf(now)}:${action}:${visitor.id}`;
+const sharedKey = (now: number, action: MeteredAction, network: string) =>
+  `hl:n:${dayOf(now)}:${action}:${network}`;
 const burstKey = (now: number, visitor: Visitor) =>
   `hl:m:${Math.floor(now / 60_000)}:${visitor.id}`;
 const globalKey = (now: number) => `hl:g:${dayOf(now)}`;
@@ -305,6 +347,11 @@ const globalKey = (now: number) => `hl:g:${dayOf(now)}`;
 // Requests per minute across all actions; stops scripts, not people.
 const burstLimits: Record<Plan, number> = { free: 8, pro: 20 };
 const defaultDailyBudget = 1000;
+// Clearing the cookie starts a new visitor, so one connection is capped at the
+// allowance of this many people.
+export const sharedNetworkFactor = 10;
+// Free visitors stop here, which keeps the rest of the day's budget for Pro.
+const freeBudgetShare = 0.8;
 
 /** 0 switches the service-wide cap off. */
 export const getDailyBudget = (env: Env): number => {
@@ -314,8 +361,19 @@ export const getDailyBudget = (env: Env): number => {
   return Number.isSafeInteger(parsed) ? parsed : defaultDailyBudget;
 };
 
+/** The part of the day's budget a plan may use; 0 means no cap. */
+export const getPlanBudget = (env: Env, plan: Plan): number => {
+  const budget = getDailyBudget(env);
+  return plan === 'free' && isLicenseSecretUsable(env.LICENSE_SECRET)
+    ? Math.ceil(budget * freeBudgetShare)
+    : budget;
+};
+
 export const limitMessages: Record<LimitCode, string> = {
   daily_limit: "You've used today's allowance. It resets at midnight UTC.",
+  shared_network:
+    'Many people on your network used HookLab today. Try mobile data, or come back after midnight UTC.',
+  pro_only: 'This is a Pro feature. Add a Pro key to use it.',
   slow_down: 'That was fast. Wait a few seconds and try again.',
   busy: 'HookLab is at its AI usage limit right now. Please try again in a few minutes.',
 };
@@ -344,8 +402,11 @@ export const reserve = async (
 ): Promise<Reservation> => {
   const env = options.env ?? process.env;
   const now = options.now ?? Date.now();
-  const store = options.store ?? getDefaultStore(env);
   const limit = planLimits[visitor.plan][action];
+  if (limit === 0) {
+    return { ok: false, code: 'pro_only', message: limitMessages.pro_only };
+  }
+  const store = options.store ?? getDefaultStore(env);
   const snapshot = (used: number): UsageSnapshot => ({
     action,
     plan: visitor.plan,
@@ -355,8 +416,11 @@ export const reserve = async (
   });
 
   const daily = dailyKey(now, action, visitor);
-  const budget = getDailyBudget(env);
+  const budget = getPlanBudget(env, visitor.plan);
   const global = globalKey(now);
+  const shared = visitor.network
+    ? sharedKey(now, action, visitor.network)
+    : undefined;
   const used = await store.claim({
     burst: burstKey(now, visitor),
     daily,
@@ -364,6 +428,7 @@ export const reserve = async (
     burstLimit: burstLimits[visitor.plan],
     limit,
     budget,
+    ...(shared ? { shared, sharedLimit: limit * sharedNetworkFactor } : {}),
   });
   if (typeof used !== 'number') {
     return {
@@ -391,9 +456,13 @@ export const reserve = async (
       if (settled) return;
       settled = true;
       if (status >= 200 && status < 300) return;
-      // Invalid input and resting API keys never reached Gemini. Once sent,
+      // Invalid input and resting API keys never reached the model. Once sent,
       // even failed attempts consume site budget, including upstream 400s.
-      await store.refund(budget > 0 && !attempted ? [daily, global] : [daily]);
+      await store.refund([
+        daily,
+        ...(shared ? [shared] : []),
+        ...(budget > 0 && !attempted ? [global] : []),
+      ]);
     },
   };
 };

@@ -1,13 +1,22 @@
 import {
   audiences,
+  languages,
   platforms,
   tones,
   type Audience,
   type ExpandHookRequest,
   type ExpandHookResponse,
+  type HookLanguage,
   type Platform,
   type Tone,
 } from '../types/hooks.js';
+import type { Plan } from '../types/plans.js';
+import {
+  buildCreatorNotes,
+  isRecord,
+  languageDirections,
+  parseCreatorContext,
+} from './creatorContext.js';
 import { expandSchema } from './geminiSchemas.js';
 import {
   ModelLimitError,
@@ -15,6 +24,9 @@ import {
   defaultGeminiModel,
   extractJSON,
   GeminiApiError,
+  genericError,
+  missingKeyFailure,
+  upstreamFailure,
   type HandlerResult,
 } from './hookGeneration.js';
 
@@ -23,10 +35,8 @@ export interface ExpandHookHandlerOptions {
   apiKeys: string[];
   body: unknown;
   model?: string;
+  plan?: Plan;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isPlatform = (value: unknown): value is Platform =>
   typeof value === 'string' && platforms.includes(value as Platform);
@@ -39,6 +49,7 @@ const isAudience = (value: unknown): value is Audience =>
 
 const validateExpandBody = (
   body: unknown,
+  plan: Plan,
 ): ExpandHookRequest | { error: string } => {
   if (!isRecord(body)) {
     return { error: 'Invalid request body.' };
@@ -71,10 +82,14 @@ const validateExpandBody = (
   if (
     !isPlatform(body.platform) ||
     !isTone(body.tone) ||
-    !isAudience(body.audience)
+    !isAudience(body.audience) ||
+    (body.language !== undefined &&
+      !languages.includes(body.language as HookLanguage))
   ) {
     return { error: 'One or more controls are invalid.' };
   }
+
+  const creator = parseCreatorContext(body.creator, plan);
 
   return {
     hook: body.hook.trim(),
@@ -83,6 +98,8 @@ const validateExpandBody = (
     originalScript: body.originalScript.trim(),
     tone: body.tone,
     audience: body.audience,
+    ...(body.language ? { language: body.language as HookLanguage } : {}),
+    ...(creator ? { creator } : {}),
   };
 };
 
@@ -180,12 +197,19 @@ Rules:
   do not write full dialogue or narration, keep each beat description
   to structural guidance only
 - Stay grounded in the original script's actual topic — do not invent
-  unrelated content
+  unrelated content, prices, statistics or results
+- Beat labels stay in English capitals. Everything else follows the language
+  rule: ${
+    request.language
+      ? languageDirections[request.language]
+      : 'write in the same language and script as the chosen hook.'
+  }
 
 Platform: ${request.platform}
 Framework: ${request.framework}
 Tone: ${request.tone}
 Audience: ${request.audience}
+${buildCreatorNotes(request.creator)}
 `.trim();
 
 const buildExpansionUserPrompt = (request: ExpandHookRequest): string =>
@@ -209,8 +233,9 @@ export const createExpandHookResponse = async ({
   reserveAttempt,
   body,
   model = defaultGeminiModel,
+  plan = 'free',
 }: ExpandHookHandlerOptions): Promise<HandlerResult<ExpandHookResponse>> => {
-  const request = validateExpandBody(body);
+  const request = validateExpandBody(body, plan);
 
   if ('error' in request) {
     console.warn(`[HookLab] Invalid expand request: ${request.error}`);
@@ -220,11 +245,8 @@ export const createExpandHookResponse = async ({
   console.info('[HookLab] Expand request accepted.');
 
   if (apiKeys.length === 0) {
-    console.error('[HookLab] Expand failed before Gemini call: no API keys.');
-    return {
-      status: 500,
-      payload: { error: 'Server is missing the Gemini API key.' },
-    };
+    console.error('[HookLab] Expand failed: no AI key is set.');
+    return missingKeyFailure;
   }
 
   try {
@@ -241,7 +263,7 @@ export const createExpandHookResponse = async ({
       console.error('[HookLab] Expand payload parse failed.');
       return {
         status: 502,
-        payload: { error: 'Something went wrong on our end. Try again.' },
+        payload: { error: genericError },
       };
     }
 
@@ -253,17 +275,12 @@ export const createExpandHookResponse = async ({
       console.error(
         `[HookLab] Returning expand Gemini error to client. status=${err.status}`,
       );
-      return {
-        status: err.status === 400 ? 400 : 502,
-        payload: {
-          error: err.message || 'Something went wrong on our end. Try again.',
-        },
-      };
+      return upstreamFailure(err.status);
     }
     console.error('[HookLab] Unhandled expand failure.');
     return {
       status: 502,
-      payload: { error: 'Something went wrong on our end. Try again.' },
+      payload: { error: genericError },
     };
   }
 };
