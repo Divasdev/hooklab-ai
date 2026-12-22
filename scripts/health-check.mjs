@@ -7,6 +7,8 @@ const checks = [
   // The slowest first, so nothing waits for it at the end.
   ['build', 'test:pages'],
   ['lint'],
+  ['test:database', 'db:check'],
+  ['test:accounts'],
   ['test:functions'],
   ['test:limits'],
   ['test:studio'],

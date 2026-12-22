@@ -44,3 +44,6 @@ jobs:
           npx vite --host 127.0.0.1 --port 5174 --strictPort &
           timeout 30 sh -c 'until curl -sf http://127.0.0.1:5174/ > /dev/null; do sleep 1; done'
           npm run test:ui
+      # Starts its own site next to a stand-in for Supabase: no keys needed.
+      - name: Walk through accounts, projects and settings
+        run: npm run test:ui:accounts

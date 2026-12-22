@@ -44,7 +44,7 @@ const bundle = await build({
   write: false,
   define: {
     'process.env.NODE_ENV': '"production"',
-    'import.meta.env.DEV': 'false',
+    'import.meta.env': '{"DEV":false}',
   },
   logLevel: 'error',
 });

@@ -15,16 +15,33 @@ const resolve = async (path) => {
   if (await isFile(direct)) return direct;
   if (await isFile(path)) return path;
   const rule = rewrites.find(({ source }) =>
-    new RegExp(`^${source.replace('/:path*', '(?:/.*)?')}$`).test(path),
+    new RegExp(
+      `^${source.replace('/:path*', '(?:/.*)?').replace(/:\w+/g, '[^/]+')}$`,
+    ).test(path),
   );
   return rule?.destination ?? '/404.html';
 };
 
-for (const path of ['/app', '/app/create', '/app/library', '/app/setup']) {
+const appPages = [
+  ...['/app', '/app/create', '/app/library', '/app/setup'],
+  ...['/login', '/signup', '/forgot-password', '/reset-password'],
+  ...['/auth/callback', '/onboarding', '/dashboard', '/studio/hooks'],
+  ...['/projects', '/projects/7f1c2a34-0000-4000-8000-000000000001'],
+  ...['/creator-profile', '/settings'],
+];
+for (const path of appPages) {
   assert.equal(await resolve(path), '/app/index.html', path);
 }
+// A page the app knows but Vercel doesn't would break on refresh.
+const routes = await readFile('src/config/routes.ts', 'utf8');
+for (const [, path] of routes.matchAll(/'(\/[a-z-/]+)'/g)) {
+  assert.equal(await resolve(path), '/app/index.html', `${path} in routes.ts`);
+}
 assert.equal(await resolve('/s'), '/api/share');
-for (const path of ['/nope', '/for/nope', '/apple', '/app.php']) {
+for (const path of [
+  ...['/nope', '/for/nope', '/apple', '/app.php'],
+  ...['/projects/a/b', '/studio', '/auth', '/login/x'],
+]) {
   assert.equal(await resolve(path), '/404.html', `${path} is not found`);
 }
 
