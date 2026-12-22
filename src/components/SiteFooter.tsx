@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 
 import { site } from '../config/site';
+import { niches } from '../data/niches';
 
 const linkClass =
   'inline-flex min-h-11 items-center text-sm text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber';
@@ -13,15 +14,29 @@ export function SiteFooter() {
           <p className="font-mono text-xs font-medium uppercase tracking-[0.22em] text-amber">
             HookLab.AI
           </p>
-          <p className="mt-3 text-sm leading-6 text-muted">
-            Opening lines for short-form video. Scores are AI estimates, not
-            predictions of views. Not affiliated with YouTube, Instagram or
+          <p className="mt-3 text-sm leading-6 text-secondary">
+            Ideas and opening lines for short videos. Scores are AI estimates,
+            not predictions of views. Not affiliated with YouTube, Instagram or
             TikTok.
           </p>
         </div>
         <nav
+          aria-label="Ideas by topic"
+          className="grid grid-cols-2 gap-x-8 md:justify-items-start"
+        >
+          {niches.map((niche) => (
+            <Link
+              key={niche.slug}
+              to={`/for/${niche.slug}`}
+              className={linkClass}
+            >
+              For {niche.who}
+            </Link>
+          ))}
+        </nav>
+        <nav
           aria-label="Footer"
-          className="flex flex-wrap gap-x-6 gap-y-1 md:justify-end"
+          className="flex flex-wrap gap-x-6 md:flex-col md:items-start"
         >
           <Link to="/app" className={linkClass}>
             Open the app
