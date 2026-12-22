@@ -38,6 +38,7 @@ const client = () => {
         burst: scoped(q.burst),
         daily: scoped(q.daily),
         global: scoped(q.global),
+        ...(q.shared ? { shared: scoped(q.shared) } : {}),
       }),
     get: (keys) => redis.get(keys.map(scoped)),
     claimRetry: (key, budget) => redis.claimRetry(scoped(key), budget),
@@ -97,11 +98,26 @@ const run = async () => {
     (await reserve('expand', visitor2, opts(tomorrow))).code,
     'busy',
   );
+  // Ten people's worth of outlines on one connection, then no more.
+  const person = (n) => ({ plan: 'free', id: `p${n}`, network: 'campus' });
+  const later = now + 2 * 86_400_000;
+  const crowd = (n) =>
+    reserve('expand', person(n), {
+      ...opts(later),
+      env: { DAILY_REQUEST_BUDGET: '0' },
+    });
+  const people = await Promise.all(
+    Array.from({ length: 25 }, (_, n) => crowd(n)),
+  );
+  assert.equal(people.filter((result) => result.ok).length, 20);
+  assert.equal(people.find((r) => !r.ok).code, 'shared_network');
+  await people.find((result) => result.ok).release(502);
+  assert.equal((await crowd(99)).ok, true, 'A refund frees the connection too');
   const day = new Date(now).toISOString().slice(0, 10);
   const [ttl] = await upstashPipeline(config, [['TTL', scoped('hl:g:' + day)]]);
   assert.ok(ttl > 0 && ttl <= 172800, 'Redis counters must expire');
   console.log(
-    'Redis passed: separate clients, simultaneous 3/5/2 caps, refunds, retries, site budget, next UTC day, TTL.',
+    'Redis passed: separate clients, simultaneous 3/5/2 caps, refunds, retries, site budget, shared connections, next UTC day, TTL.',
   );
 };
 run().catch((error) => {

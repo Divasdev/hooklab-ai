@@ -1,26 +1,55 @@
-import { execSync } from 'node:child_process';
+// Everything that can be checked without an AI key, a database or a browser:
+//   npm run check
+import { spawn } from 'node:child_process';
+import { availableParallelism } from 'node:os';
 
-console.log('🚀 Running HookLab pre-flight health checks...');
+const checks = [
+  // The slowest first, so nothing waits for it at the end.
+  ['build', 'test:pages'],
+  ['lint'],
+  ['test:functions'],
+  ['test:limits'],
+  ['test:studio'],
+  ['test:client'],
+  ['test:stats'],
+  ['test:features'],
+  ['test:share'],
+  ['test:relevance'],
+];
 
-try {
-  console.log('1/7 Checking relevance tests...');
-  execSync('npm run test:relevance', { stdio: 'inherit' });
+const run = (script) =>
+  new Promise((resolve) => {
+    const child = spawn('npm', ['run', '--silent', script], {
+      shell: process.platform === 'win32',
+    });
+    let output = '';
+    child.stdout.on('data', (part) => (output += part));
+    child.stderr.on('data', (part) => (output += part));
+    child.on('error', (error) => resolve({ ok: false, output: String(error) }));
+    child.on('close', (code) => resolve({ ok: code === 0, output }));
+  });
 
-  console.log('2/7 Checking saved hooks and expansion...');
-  execSync('npm run test:features', { stdio: 'inherit' });
-  console.log('3/7 Checking share previews...');
-  execSync('npm run test:share', { stdio: 'inherit' });
-  console.log('4/7 Checking usage limits and Pro keys...');
-  execSync('npm run test:limits', { stdio: 'inherit' });
-  console.log('5/7 Checking serverless functions load in production...');
-  execSync('npm run test:functions', { stdio: 'inherit' });
-  console.log('6/7 Checking lint...');
-  execSync('npm run lint', { stdio: 'inherit' });
-  console.log('7/7 Checking TypeScript and bundle build...');
-  execSync('npm run build', { stdio: 'inherit' });
+const failed = [];
+const worker = async () => {
+  for (let steps = checks.shift(); steps; steps = checks.shift()) {
+    for (const script of steps) {
+      const started = Date.now();
+      const { ok, output } = await run(script);
+      const seconds = ((Date.now() - started) / 1000).toFixed(1);
+      console.log(`${ok ? 'ok    ' : 'FAILED'} ${script} (${seconds} s)`);
+      if (!ok) {
+        failed.push(script);
+        console.log(output.trim());
+        break;
+      }
+    }
+  }
+};
+const workers = Math.max(2, Math.min(4, availableParallelism() - 1));
+await Promise.all(Array.from({ length: workers }, worker));
 
-  console.log('✅ All health checks passed successfully!');
-} catch (error) {
-  console.error('❌ Health check failed:', error);
+if (failed.length > 0) {
+  console.error(`\nNot ready: ${failed.join(', ')} failed.`);
   process.exit(1);
 }
+console.log('\nAll checks passed.');

@@ -20,6 +20,7 @@ const {
   createMemoryStore,
   getDailyBudget,
   getDefaultStore,
+  getPlanBudget,
   isWaitlistOpen,
   nextResetAt,
   normalizeEmail,
@@ -27,13 +28,30 @@ const {
   reserve,
   resolveVisitor,
   saveWaitlistEmail,
+  sharedNetworkFactor,
 } = await load('src/server/limits.ts');
 const { createLicenseKey, verifyLicenseKey } = await load(
   'src/server/license.ts',
 );
 const { planLimits } = await load('src/types/plans.ts');
-assert.deepEqual(planLimits.free, { generate: 3, rewrite: 5, expand: 2 });
-assert.deepEqual(planLimits.pro, { generate: 100, rewrite: 200, expand: 100 });
+assert.deepEqual(planLimits.free, {
+  generate: 3,
+  rewrite: 5,
+  expand: 2,
+  ideas: 3,
+  ask: 15,
+  voice: 0,
+  plan: 0,
+});
+assert.deepEqual(planLimits.pro, {
+  generate: 100,
+  rewrite: 200,
+  expand: 100,
+  ideas: 40,
+  ask: 200,
+  voice: 10,
+  plan: 10,
+});
 
 const secret = 'test-secret-that-is-long-enough';
 const now = Date.UTC(2026, 10, 16, 12, 0, 0);
@@ -169,6 +187,19 @@ assert.match(rejected.licenseError, /Pro key/);
 
 for (const [action, limit] of Object.entries(planLimits.free)) {
   const store = createMemoryStore(() => now);
+  if (limit === 0) {
+    // Pro only: turned away before the store, the budget or the model is used.
+    const denied = await reserve(action, free, {
+      env,
+      now,
+      store: { claim: () => assert.fail('The store must not be touched') },
+    });
+    assert.equal(denied.code, 'pro_only');
+    assert.equal((await reserve(action, pro, { env, store, now })).ok, true);
+    continue;
+  }
+  // The per-minute limit is checked on its own below.
+  if (limit >= 8) continue;
   const results = await Promise.all(
     Array.from({ length: limit + 1 }, () =>
       reserve(action, free, { env, store, now }),
@@ -180,6 +211,88 @@ for (const [action, limit] of Object.entries(planLimits.free)) {
     (await readUsage(free, { env, store, now })).usage[action].used,
     limit,
   );
+}
+
+// --- People who share one connection ---------------------------------------
+{
+  const store = createMemoryStore(() => now);
+  const person = (n) =>
+    resolveVisitor(
+      { ip: '198.51.100.7', browserId: String(n).padStart(32, '0') },
+      env,
+      now,
+    );
+  const use = (visitor, minutes = 0) =>
+    reserve('expand', visitor, { env, store, now: now + minutes * minute });
+
+  assert.notEqual(person(1).id, person(2).id);
+  assert.equal(person(1).network, person(2).network);
+  assert.ok(!person(1).id.includes('0000'), 'The cookie value is hashed too');
+
+  // The first person using everything leaves the second one untouched.
+  for (let i = 0; i < planLimits.free.expand; i += 1) {
+    assert.equal((await use(person(1))).ok, true);
+  }
+  assert.equal((await use(person(1))).code, 'daily_limit');
+  assert.equal((await use(person(2))).ok, true);
+
+  // Clearing the cookie over and over stops at the connection's own limit.
+  let accepted = planLimits.free.expand + 1;
+  for (let n = 3; n < 100; n += 1) {
+    const result = await use(person(n));
+    if (!result.ok) {
+      assert.equal(result.code, 'shared_network');
+      break;
+    }
+    accepted += 1;
+  }
+  assert.equal(accepted, planLimits.free.expand * sharedNetworkFactor);
+  assert.equal(
+    (await readUsage(person(99), { env, store, now })).usage.expand.used,
+    0,
+    'Being turned away by the connection limit costs nothing',
+  );
+
+  // Pro is not held back by the network it happens to be on.
+  assert.equal(pro.network, undefined);
+  assert.equal((await use(pro)).ok, true);
+
+  // A failed request gives the connection its place back too.
+  const second = createMemoryStore(() => now);
+  const failing = await reserve('expand', person(1), {
+    env,
+    store: second,
+    now,
+  });
+  await failing.release(502);
+  const day = new Date(now).toISOString().slice(0, 10);
+  assert.deepEqual(
+    await second.get([`hl:n:${day}:expand:${person(1).network}`]),
+    [0],
+  );
+}
+
+// --- Free use can't take the budget Pro customers paid for ------------------
+{
+  const store = createMemoryStore(() => now);
+  const budgetEnv = { ...env, DAILY_REQUEST_BUDGET: '10' };
+  assert.equal(getPlanBudget(budgetEnv, 'free'), 8);
+  assert.equal(getPlanBudget(budgetEnv, 'pro'), 10);
+  assert.equal(getPlanBudget({ DAILY_REQUEST_BUDGET: '10' }, 'free'), 10);
+  assert.equal(getPlanBudget(env, 'free'), 0, '0 still means no cap');
+  const results = [];
+  for (let n = 0; n < 9; n += 1) {
+    const visitor = resolveVisitor({ ip: `198.51.100.${n}` }, budgetEnv, now);
+    results.push(
+      await reserve('generate', visitor, { env: budgetEnv, store, now }),
+    );
+  }
+  assert.equal(results.filter((result) => result.ok).length, 8);
+  assert.equal(results[8].code, 'busy');
+  const paid = { env: budgetEnv, store, now };
+  assert.equal((await reserve('generate', pro, paid)).ok, true);
+  assert.equal((await reserve('generate', pro, paid)).ok, true);
+  assert.equal((await reserve('generate', pro, paid)).code, 'busy');
 }
 
 // --- Burst limit ----------------------------------------------------------
@@ -425,7 +538,7 @@ try {
       if (script.includes('DECR')) {
         await new Promise((resolve) => setTimeout(resolve, 1));
         events.push('refunded');
-        assert.equal(keyCount, streamed ? 1 : 2);
+        assert.equal(keyCount, streamed ? 2 : 3);
       } else {
         events.push('reserved');
       }
@@ -441,6 +554,111 @@ try {
     assert.equal(streamed ? response.body.status : response.statusCode, status);
     assert.equal(response.headers[usageHeader], undefined);
   }
+
+  // A new browser gets a random id once; a returning one keeps it.
+  globalThis.fetch = async () => Response.json([{ result: 1 }]);
+  const visit = async (headers) => {
+    const response = mockResponse();
+    let visitor;
+    await withQuota(
+      'generate',
+      { method: 'POST', headers: { ...request.headers, ...headers } },
+      response,
+      async (_reserve, who) => {
+        visitor = who;
+        return { status: 200, payload: {} };
+      },
+    );
+    return { visitor, cookie: response.headers['Set-Cookie'] };
+  };
+  const first = await visit({ 'x-forwarded-proto': 'https' });
+  assert.match(
+    first.cookie,
+    /^hl_id=[a-f0-9]{32}; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax; Secure$/,
+  );
+  assert.equal(first.visitor.id, first.visitor.network);
+  const cookie = `other=1; ${first.cookie.split(';')[0]}`;
+  const again = await visit({ cookie });
+  assert.equal(again.cookie, undefined);
+  assert.match(again.visitor.id, /^b_/);
+  assert.equal((await visit({ cookie })).visitor.id, again.visitor.id);
+  assert.match(
+    (await visit({ cookie: 'hl_id=forged' })).cookie,
+    /^hl_id=/,
+    'A malformed id is replaced',
+  );
+  assert.ok(!(await visit({})).cookie.includes('Secure'), 'Works on http too');
+
+  // Pro-only actions tell the app to show the Pro page, not a limit message.
+  const proOnly = mockResponse();
+  await withQuota('plan', request, proOnly, async () =>
+    assert.fail('Unexpected AI call'),
+  );
+  assert.equal(proOnly.statusCode, 403);
+  assert.equal(proOnly.body.code, 'pro_only');
+
+  // --- Anonymous counts -----------------------------------------------------
+  const sent = [];
+  let seenToday = 1;
+  globalThis.fetch = async (_, init) => {
+    const batch = JSON.parse(init.body);
+    sent.push(...batch);
+    return Response.json(batch.map(() => ({ result: seenToday })));
+  };
+  const track = async (body, headers = { cookie }) => {
+    sent.length = 0;
+    const response = mockResponse();
+    await handleAccountRequest(
+      { method: 'POST', headers: { ...request.headers, ...headers } },
+      response,
+      { action: 'event', ...body },
+    );
+    return response.statusCode;
+  };
+  assert.equal(await track({ event: 'setup_done', detail: 'travel' }), 200);
+  const keys = () => sent.map(([command, key]) => `${command} ${key}`);
+  assert.ok(keys().some((key) => /INCR hl:e:[\d-]+:setup_done$/.test(key)));
+  assert.ok(keys().some((key) => /:setup_done:travel$/.test(key)));
+  assert.ok(keys().some((key) => /SADD hl:u:[\d-]+:active/.test(key)));
+  assert.ok(!keys().some((key) => key.endsWith(':value')));
+  assert.equal(await track({ event: 'hook_posted', detail: 'my script' }), 200);
+  assert.ok(!JSON.stringify(sent).includes('my script'), 'No free text stored');
+  assert.ok(keys().some((key) => key.endsWith(':value')));
+  assert.equal(await track({ event: 'hook_posted' }, {}), 200);
+  assert.ok(!keys().some((key) => key.startsWith('SADD')));
+  assert.equal(await track({ event: 'password' }), 400);
+  assert.equal(sent.length, 0);
+  seenToday = 201;
+  assert.equal(await track({ event: 'hook_copied' }), 200);
+  assert.equal(sent.length, 2, 'One browser cannot flood the counts');
+  globalThis.fetch = async () => {
+    throw new Error('offline');
+  };
+  assert.equal(await track({ event: 'hook_copied' }), 200);
+
+  // --- Uptime check -----------------------------------------------------------
+  const { handleHealthRequest } = await load('src/server/health.ts');
+  const health = async (healthEnv) => {
+    const response = mockResponse();
+    await handleHealthRequest(request, response, healthEnv);
+    return [response.statusCode, response.body];
+  };
+  const live = { ...redisEnv, GEMINI_API_KEY: 'k', VERCEL_ENV: 'production' };
+  assert.deepEqual(await health(live), [
+    503,
+    { ok: false, ai: true, limits: false },
+  ]);
+  globalThis.fetch = async () => Response.json([{ result: 'PONG' }]);
+  assert.deepEqual(await health(live), [
+    200,
+    { ok: true, ai: true, limits: true },
+  ]);
+  assert.equal((await health({ ...live, GEMINI_API_KEY: '' }))[0], 503);
+  assert.equal(
+    (await health({ GEMINI_API_KEY: 'k', VERCEL_ENV: 'production' }))[0],
+    503,
+    'Production without Redis turns visitors away',
+  );
 } finally {
   process.env = originalEnv;
   globalThis.fetch = originalFetch;
@@ -448,5 +666,5 @@ try {
 }
 
 console.log(
-  'Daily allowances, HTTP failures, refunds, burst, retry budget, Pro key and waitlist tests passed.',
+  'Daily allowances, shared networks, cookies, Pro budget, refunds, burst, Pro key, waitlist, event and health tests passed.',
 );

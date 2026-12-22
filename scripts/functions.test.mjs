@@ -34,6 +34,10 @@ try {
     logLevel: 'error',
   });
 
+  await cp(join(root, 'src/server/fonts'), join(work, 'src/server/fonts'), {
+    recursive: true,
+  });
+
   const functions = (await readdir(join(root, 'api'))).filter((file) =>
     file.endsWith('.ts'),
   );
@@ -48,6 +52,33 @@ try {
       `api/${file} default export`,
     );
   }
+
+  // Share images read font files at run time, which a bare import can't check.
+  const { default: drawImage } = await import(
+    pathToFileURL(join(work, 'api', 'og.js')).href
+  );
+  const sent = { status: 0, body: null };
+  const response = {
+    setHeader: () => response,
+    status: (code) => {
+      sent.status = code;
+      return response;
+    },
+    json: (value) => response.send(value),
+    send: (value) => {
+      sent.body = value;
+      return response;
+    },
+  };
+  await drawImage(
+    {
+      url: '/api/og?h=%E0%A4%A8%E0%A4%AE%E0%A4%B8%E0%A5%8D%E0%A4%A4%E0%A5%87&p=TikTok',
+    },
+    response,
+  );
+  assert.equal(sent.status, 200, 'api/og draws an image');
+  assert.equal(sent.body.subarray(1, 4).toString(), 'PNG');
+
   console.log(
     `All ${functions.length} serverless functions load as native ESM.`,
   );
