@@ -5,6 +5,7 @@ import {
   type MeteredAction,
   type UsageSnapshot,
 } from '../types/plans';
+import { getAccountId } from '../lib/accountScope';
 import { applyUsage, formatResetIn, getLicenseKey } from '../utils/account';
 
 export class HookLabApiError extends Error {
@@ -107,7 +108,7 @@ export const throwApiError = (status: number, payload: unknown): never => {
 
   if (isRecord(payload) && payload.code === 'pro_only') {
     throw new HookLabApiError(
-      'This is a Pro feature. Add your Pro key on the You page to use it.',
+      `This is a Pro feature. Add your Pro key ${getAccountId() ? 'in Settings' : 'on the You page'} to use it.`,
       status,
       'pro_only',
     );
