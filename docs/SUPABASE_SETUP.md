@@ -1,0 +1,228 @@
+# Setting up accounts with Supabase
+
+HookLab works without this. Until both settings in step 5 exist, the site runs
+for guests as it always did, and the sign-in pages say that accounts aren't
+open here yet.
+
+Allow about an hour. Steps 1 to 5 turn on accounts with email and password.
+Steps 6 and 7 are needed before you open sign-up to the public.
+
+None of this has been run against a real Supabase or Google project yet. The
+tests use a stand-in on real Postgres rules (see
+[PHASE_1_TESTING.md](PHASE_1_TESTING.md)), so go through the checklist at the end
+once.
+
+## 1. Create a project
+
+1. Sign in at <https://supabase.com/dashboard> and choose **New project**.
+2. Pick a region close to your creators (Mumbai for India). It can't be changed
+   later.
+3. Save the database password in a password manager. The site never needs it.
+
+Use an empty project. If you already have one, open **Table Editor** first: if it
+has tables named `profiles`, `projects` or similar, create a new project instead
+of running the files below on it.
+
+Better still, make two projects: one to try things in and one for the live site.
+
+## 2. Create the tables
+
+The three files in `supabase/migrations/` create every table, access rule and
+the picture bucket. They only add things. Run them once, in the order of their
+names.
+
+**With the Supabase command line (recommended).** It remembers which files have
+run, so later updates only run the new ones.
+
+```bash
+npx supabase login
+npx supabase init          # creates supabase/config.toml, if it isn't there
+npx supabase link          # choose the project from step 1
+npx supabase db push --remote
+```
+
+**Or in the browser.** Open **SQL Editor**, paste a whole file, press **Run**, and
+continue with the next:
+
+1. `20261222090000_accounts.sql`
+2. `20261222090100_projects_and_hooks.sql`
+3. `20261222090200_avatars.sql`
+
+If you start in the browser and move to the command line later, tell it what has
+already run, once per file:
+
+```bash
+npx supabase migration repair --status applied 20261222090000 --remote
+npx supabase migration repair --status applied 20261222090100 --remote
+npx supabase migration repair --status applied 20261222090200 --remote
+```
+
+**Check it.** Table Editor shows seven tables: `profiles`, `creator_profiles`,
+`user_preferences`, `projects`, `project_hooks`, `saved_hooks` and
+`generation_history`. None may be marked as unrestricted.
+
+## 3. Check the picture bucket
+
+The third file creates it. Under **Storage** there should be one bucket, `avatars`:
+
+- **Private**. The app shows pictures through links that expire.
+- At most 1 MB per file, and only WebP, JPEG and PNG.
+
+If it is missing, run the third file again; don't create the bucket by hand, or
+its access rules will be missing.
+
+## 4. Sign-in settings
+
+**Authentication > URL Configuration**
+
+| Setting       | Value                                                                      |
+| ------------- | -------------------------------------------------------------------------- |
+| Site URL      | `https://hooklab-ai.vercel.app` (your real domain once you have one)       |
+| Redirect URLs | `https://hooklab-ai.vercel.app/auth/callback`                              |
+|               | `https://hooklab-ai.vercel.app/reset-password`                             |
+|               | `http://localhost:5173/auth/callback` (only in the project you develop on) |
+|               | `http://localhost:5173/reset-password` (same)                              |
+
+Add the same two addresses for every domain you use. For Vercel previews, add the
+address of the preview you are testing, or a pattern such as
+`https://hooklab-ai-*.vercel.app/**`. Use that pattern only in a test project.
+
+**Authentication > Providers > Email**
+
+- Email: on. **Confirm email**: on.
+- Minimum password length: 8, the same as the sign-up form.
+- Leaked password protection: on, if your plan has it.
+
+## 5. Connect the site
+
+Open **Project Settings > API Keys** (or the **Connect** button) and copy the
+project URL and the **publishable** key, which starts with `sb_publishable_`.
+
+| Variable                        | Example                                |
+| ------------------------------- | -------------------------------------- |
+| `VITE_SUPABASE_URL`             | `https://your-project-ref.supabase.co` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…`                     |
+
+Both are meant to be public. The access rules in the database protect the data,
+not the key. **Never** use the `sb_secret_…` or `service_role` key here: it skips
+every access rule, and anything that starts with `VITE_` can be read by every
+visitor. The app refuses to start accounts with such a key, but by then it is
+already in the published files, so replace it in Supabase at once if that happens.
+
+**On your computer:** add both to `.env.local` and restart `npm run dev`. If your
+file has `VITE_SUPABASE_ANON_KEY` from an older guide, that name isn't read. Add
+the new one next to it. Supabase is retiring the old `anon` keys in early 2027.
+
+**On Vercel:** **Project > Settings > Environment Variables**, add both for
+Production, then **redeploy**. They are built into the pages, so a change does
+nothing until the next deployment. If you add them for Preview, use the values of
+your test project.
+
+## 6. Email that reaches everyone
+
+**Sign-up doesn't work for the public until this is done.** Supabase's built-in
+email is for trying things out: it only delivers to members of your own Supabase
+team, and at most 2 messages per hour.
+
+1. Create an account with an email service such as Resend, Brevo, Postmark or
+   Amazon SES, and verify a domain you own. A `vercel.app` address can't be used
+   for this, so you need your own domain first.
+2. Enter its details under **Authentication > Emails > SMTP Settings**.
+3. Raise the hourly email limit under **Authentication > Rate Limits**.
+
+Then change two templates under **Authentication > Emails**. With the standard
+ones, a link only works in the browser where it was requested. Many people sign
+up on a computer and open the email on their phone, and these work there too.
+(On the free plan, templates can only be changed after step 2.)
+
+**Confirm sign up**
+
+```html
+<h2>Confirm your email</h2>
+<p>Finish setting up your HookLab workspace.</p>
+<p>
+  <a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email"
+    >Confirm email</a
+  >
+</p>
+<p>If you didn't sign up, ignore this email.</p>
+```
+
+**Reset password**
+
+```html
+<h2>Choose a new password</h2>
+<p>
+  <a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery"
+    >Choose a new password</a
+  >
+</p>
+<p>
+  If you didn't ask for this, ignore this email. Your password stays the same.
+</p>
+```
+
+## 7. Google sign-in (optional)
+
+The Google button only appears once Google is switched on in Supabase, so nothing
+is broken while you skip this.
+
+1. In [Google Cloud](https://console.cloud.google.com/auth/overview), create a
+   project and fill in **Branding** (name, support email, links to `/privacy` and
+   `/terms`).
+2. **Audience**: External. While it says "Testing", only the test users you list
+   can sign in. Publish it when you open sign-up.
+3. **Data Access**: `openid`, `userinfo.email` and `userinfo.profile`. Don't add
+   others; they can require a long review.
+4. **Clients > Create client > Web application**:
+   - Authorized JavaScript origins: `https://hooklab-ai.vercel.app`, and
+     `http://localhost:5173` for your test client.
+   - Authorized redirect URIs: the callback address shown on Supabase's Google
+     page, `https://your-project-ref.supabase.co/auth/v1/callback`. This is
+     Supabase's address, not the site's.
+5. In Supabase, **Authentication > Providers > Google**: switch it on and paste
+   the client ID and secret. The secret goes there only, never into Vercel or the
+   repository.
+
+Google's screen shows `your-project-ref.supabase.co` until you add a custom domain
+to Supabase (paid) and have your branding verified.
+
+## 8. Before opening sign-up
+
+- Set `VITE_CONTACT_EMAIL` in Vercel. The privacy page and Settings tell people to
+  write there to have their account removed, because the app has no button for it
+  yet. To remove someone: **Authentication > Users > Delete user**. The database
+  deletes their rows with it. Delete their folder in the `avatars` bucket as well.
+- Read `/privacy` and `/terms`. They now describe accounts, and are drafts.
+- Check what your Supabase plan includes. Free projects are paused when nobody
+  uses them for a while, and have no automatic backups to restore from.
+
+## 9. Check it with real accounts
+
+Use two email addresses, **A** and **B**, and two different browsers.
+
+- [ ] As a guest, make hooks and save two. Then sign up as A.
+- [ ] The confirmation email arrives, and its link works on another device.
+- [ ] Setup opens, survives a reload halfway, and ends on the dashboard.
+- [ ] The dashboard offers to import the two hooks. Import them; they appear once.
+- [ ] Create a project, open Hook Studio from it, save a hook and choose it as
+      final. Reload: all of it is still there.
+- [ ] Sign in as A in the second browser: the same project is there.
+- [ ] Sign out and sign in as B in the first browser: nothing of A's shows, and
+      A's project address says it can't be found.
+- [ ] Ask for a password reset, use the link, sign in with the new password.
+- [ ] Sign in with Google, if you set it up. Press Cancel once, too.
+- [ ] Upload a profile picture and remove it.
+- [ ] In Supabase, **Advisors > Security** shows no errors.
+
+## If something goes wrong
+
+| What you see                                          | Likely cause                                                                                              |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| The sign-in page says accounts aren't open here       | A variable is missing or misspelled, or you haven't redeployed. The page names the problem in development |
+| An email link opens the home page                     | `…/auth/callback` or `…/reset-password` isn't in Redirect URLs, letter for letter                         |
+| "Open the link in the browser where you asked for it" | The standard email templates are still in use (step 6)                                                    |
+| No email arrives                                      | The built-in email is still in use, or its hourly limit is reached (step 6)                               |
+| Google says `redirect_uri_mismatch`                   | The Supabase callback address is missing in Google's client (step 7)                                      |
+| "The site's database isn't set up"                    | The migrations haven't run on this project (step 2)                                                       |
+| Everything worked, now nobody can sign in             | A free project may have been paused. Open the Supabase dashboard                                          |

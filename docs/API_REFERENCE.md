@@ -116,6 +116,20 @@ start, grow, trust or earn. With a Pro key it may also hold `voice` (a voice
 profile from the voice action) and `winners` (up to five hooks that worked); both
 are ignored on the free plan. An invalid creator is ignored by the hook routes.
 
+`creator.dna` holds more about the creator, on any plan. The app fills it from
+Creator DNA; every field is optional:
+
+| Field                                       | Value                                                                                                                   |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| level                                       | beginner, intermediate, advanced or mixed                                                                               |
+| traits                                      | any of educational, funny, professional, conversational, bold, emotional, sarcastic, motivational, storytelling, direct |
+| audience, problems, style                   | text                                                                                                                    |
+| avoid, phrases, topics, interests, examples | lists of text                                                                                                           |
+
+Unknown fields are ignored. All of it together is cut to 2,400 characters;
+examples, interests and problems are the first to go. It reaches the model as
+background only.
+
 ## POST /api/studio
 
 Every request has an `action` and a `creator`.
@@ -238,13 +252,19 @@ Claude instead, with the same schemas, time limits and budget.
 
 ## Data in the browser
 
-Everything a creator builds up is kept in localStorage under `hooklab_` keys:
-profile, today's ideas, saved ideas, dismissed titles, chat, weekly plan,
-results, voice, history and draft. Each reader (`src/utils/workspace.ts`) keeps
-what is valid and drops the rest. Tabs share the data. The backup file holds all
-of it except the draft and the Pro key.
+A guest's work is kept in localStorage under `hooklab_` keys: profile, today's
+ideas, saved ideas, dismissed titles, chat, weekly plan, results, voice, history,
+saved hooks and draft. Each reader (`src/utils/workspace.ts`) keeps what is valid
+and drops the rest. Tabs share the data. The backup file holds all of it except
+the draft and the Pro key. Saved hooks use `hooklab_saved_hooks_v1` and stop at 200.
 
-Saved hooks use `hooklab_saved_hooks_v1` in browser localStorage, with a
-200-hook capacity. Each record stores the hook text, framework, platform,
-labels and creation time. No additional API, account, database, or outline
-persistence is involved. Copy, CSV and PNG exports are generated locally.
+An account's browser-only data uses the same names with the account's id in front:
+`hooklab_account_<id>_chat` and so on.
+
+## Data in an account
+
+These routes know nothing about accounts. Projects, Creator DNA, saved hooks,
+settings and history go straight from the browser to Supabase, where row level
+security decides what each account may do. The tables are described in
+[ARCHITECTURE.md](ARCHITECTURE.md). Copy, CSV and PNG exports are made in the
+browser.

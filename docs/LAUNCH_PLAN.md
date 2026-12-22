@@ -23,22 +23,27 @@ Visits, generated hooks and AI scores alone do not show that.
 - Daily limits per browser instead of per IP address, so creators on one mobile
   network don't lock each other out.
 - Backup file, deletion of everything, `npm run stats` and `/api/health`.
+- Free accounts with projects, Creator DNA, and saved hooks and history on every
+  device. They stay off until you follow [the Supabase guide](SUPABASE_SETUP.md).
 
 ## Release checks
 
 1. Run `npm run check` and the browser test described at the end.
 2. Deploy a preview (push a branch other than `master`) and open these addresses
    directly, because Vercel's routing can't be tested locally: `/`,
-   `/for/travel`, `/app`, `/app/create`, `/app/library`, `/privacy`, an address
+   `/for/travel`, `/app`, `/app/create`, `/app/library`, `/login`, `/dashboard`,
+   `/privacy`, an address
    that doesn't exist (it should say "This page isn't here.") and a shared link.
 3. On the preview, use the real AI once for each of: ideas, Ask, Generate, Roast,
    Compare, a rewrite and an outline, in Hinglish. With a Pro key, also the weekly
    plan and My Voice. The automated tests use mocked replies, so they can't judge
    quality.
-4. Open `/api/health` on the live site and point an uptime monitor at it.
-5. Have five creators complete a real video, most of them on a phone. Write down
+4. Before turning accounts on for everyone, go through the checklist at the end of
+   [the Supabase guide](SUPABASE_SETUP.md) with two real email addresses.
+5. Open `/api/health` on the live site and point an uptime monitor at it.
+6. Have five creators complete a real video, most of them on a phone. Write down
    confusing steps, failed requests, and whether they used the idea or hook.
-6. Watch `npm run stats` and Vercel's error logs for the first days. Neither
+7. Watch `npm run stats` and Vercel's error logs for the first days. Neither
    contains scripts or hooks.
 
 ## Next development decisions
@@ -49,7 +54,8 @@ Visits, generated hooks and AI scores alone do not show that.
 | Next     | Real price and payment link for Pro       | Creators reach the free limit or ask for the weekly plan     |
 | Next     | Compare Gemini and Claude on Hinglish     | 30 permissioned scripts, judged by creators without labels   |
 | Next     | Send Pro keys automatically after payment | More than a few sales a week by hand                         |
-| Later    | Accounts and syncing between devices      | Returning creators who use more than one device              |
+| Next     | A button to delete an account             | Before many people sign up                                   |
+| Later    | Ideas, My Voice and plans in the account  | Creators who use more than one device                        |
 | Later    | A second focus niche                      | Travel creators come back week after week                    |
 | Later    | Real trend data                           | A licensed source; never guesses                             |
 
@@ -101,4 +107,5 @@ installed. It takes about 15 seconds. To run one part, add its name:
 Set `PLAYWRIGHT_CHANNEL=chrome` to use an installed Google Chrome browser.
 Screenshots and downloaded exports go to a temporary test directory.
 The test uses its own isolated browser context, synthetic scripts and mocked
-replies. GitHub runs it on every push (`.github/workflows/ci.yml`).
+replies. GitHub runs it on every push (`.github/workflows/ci.yml`). Accounts have
+their own test: see [PHASE_1_TESTING.md](PHASE_1_TESTING.md).

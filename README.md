@@ -1,6 +1,8 @@
 # HookLab.AI
 
-HookLab.AI helps short-video creators decide what to film and how to open it. It asks what kind of videos you make, then gives you ideas that fit, opening lines, answers to your questions and, on Pro, a weekly plan written in your own voice. It works in English, Hinglish and Hindi.
+HookLab.AI is an AI content workspace for short-video creators. It learns what you make, then helps you decide what to film and how to open it: ideas that fit, opening lines, answers to your questions and, on Pro, a weekly plan written in your own voice. It works in English, Hinglish and Hindi.
+
+Everything works without signing up. A free account adds projects, a fuller creator profile (Creator DNA), and saved hooks and history on every device.
 
 ## Local Development
 
@@ -27,6 +29,11 @@ HookLab.AI helps short-video creators decide what to film and how to open it. It
    Wi-Fi, use `npm run dev:phone`. Don't do that on a public network: anyone on it
    could use your AI key.
 
+4. Accounts are optional. Without them the app runs for guests. To try them with
+   nothing to sign up for, run `npm run supabase:local` and put the two settings it
+   prints in `.env.local`. To connect a real project, follow
+   [the Supabase guide](docs/SUPABASE_SETUP.md).
+
 ## Deployment Instructions
 
 HookLab.AI is a full-stack application. The frontend is a React application built with Vite, and the backend relies on serverless functions to securely interact with the Gemini API without leaking your API key to the client.
@@ -38,7 +45,7 @@ Vercel is the easiest way to deploy this application because it natively support
 1. Push your code to a GitHub repository.
 2. Go to [Vercel](https://vercel.com/) and click **Add New Project**.
 3. Import your repository.
-4. **Environment Variables**: Add `GEMINI_API_KEY` in the Environment Variables section. See `.env.example` for the optional limit and Pro settings.
+4. **Environment Variables**: Add `GEMINI_API_KEY` in the Environment Variables section. For accounts, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` after following [the Supabase guide](docs/SUPABASE_SETUP.md). See `.env.example` for the optional limit and Pro settings.
 5. Vercel will automatically detect the Vite build settings (`npm run build`, `dist` output directory) and the Serverless Functions in the `/api` directory.
 6. Click **Deploy**.
 
@@ -51,7 +58,8 @@ If you prefer to decouple the frontend and backend, you must split the applicati
 1. Connect your repository to Netlify.
 2. Build command: `npm run build`
 3. Publish directory: `dist`
-4. _Important:_ You must update `src/services/hooksApi.ts` to point to your new backend URL instead of relative `/api/...` paths.
+4. Send the app's addresses to `/app/index.html`; the list is under `rewrites` in `vercel.json`.
+5. _Important:_ You must update `src/services/hooksApi.ts` to point to your new backend URL instead of relative `/api/...` paths.
 
 **Step 2: Backend (Render / Railway / Heroku)**
 
@@ -73,6 +81,18 @@ If you prefer to decouple the frontend and backend, you must split the applicati
 | `/app/library`       | **Library**: saved hooks and ideas, results and history                                   |
 | `/app/you`           | **You**: profile, plan and key, My Voice, theme, backup and deletion                      |
 | `/privacy`, `/terms` | Plain-language drafts. Have them reviewed before you take payments.                       |
+
+With an account, the same pages open inside a workspace, together with:
+
+| Address                                                    | What it is                                                               |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `/login`, `/signup`, `/forgot-password`, `/reset-password` | Sign in with email or Google                                             |
+| `/onboarding`                                              | Five short steps, each can be skipped                                    |
+| `/dashboard`                                               | **Home**: recent work and what to do next                                |
+| `/studio/hooks`                                            | **Hook Studio**: Create, with the project you are working on             |
+| `/projects`, `/projects/<id>`                              | **Projects**: one video each, with its idea, notes, hooks and final hook |
+| `/creator-profile`                                         | **Creator DNA**: audience, style, words to avoid, examples               |
+| `/settings`                                                | Profile, password, defaults, theme, history, import and export           |
 
 Older links such as `/app?mode=roast`, `/app?lang=Hinglish` and `/app?h=…` still
 work and open Create.
@@ -121,8 +141,8 @@ The Pro waitlist uses the same database but stays closed until you set
 
 ## Selling Pro
 
-Pro needs no database or login. A Pro key is a signed string the server can
-verify with one secret.
+Pro needs no database or login, and isn't tied to an account yet. A Pro key is a
+signed string the server can verify with one secret.
 
 1. `npm run license -- --new-secret`, then add the printed `LICENSE_SECRET` to
    `.env.local` and to the Vercel project.
@@ -130,7 +150,8 @@ verify with one secret.
    `VITE_PRO_CHECKOUT_URL` and `VITE_PRO_PRICE`. Until then the Pro plan shows a
    waitlist (if you opened it) or "not open yet".
 3. When someone pays: `npm run license -- --days 31` and send them the key.
-   They paste it on the **You** page in the app.
+   They paste it on the **You** page in the app, or under **Settings** with an
+   account.
 4. To cancel a key early, add its customer id to `REVOKED_LICENSE_IDS`.
 
 Sending keys by hand is fine for the first customers. Automating it later means
@@ -148,10 +169,19 @@ names Google as the provider; change `src/pages/Legal.tsx` and the FAQ in
 
 ## What stays private
 
-The creator's profile, ideas, chat, plan, results, voice and saved hooks live in
-their browser. They are sent with a request when needed and never stored on the
-server. The You page saves everything to a backup file, loads it on another
-device, or deletes it. The Pro key is left out of the file.
+**Without an account,** the creator's profile, ideas, chat, plan, results, voice
+and saved hooks live in their browser. They are sent with a request when needed
+and never stored on the server. The You page saves everything to a backup file,
+loads it on another device, or deletes it. The Pro key is left out of the file.
+
+**With an account,** Creator DNA, projects, saved hooks, settings and history
+(scripts and results) are stored in Supabase, where database rules let only that
+account read them. History can be switched off. Ideas, chat, plan, results and My
+Voice still stay in the browser. Work from before signing in is only copied when
+the person asks for it, and the original stays.
+
+[The architecture document](docs/ARCHITECTURE.md) explains how accounts are kept
+apart.
 
 ## Is it working?
 
@@ -167,10 +197,12 @@ an unreachable Redis would turn visitors away, and never calls the AI.
 ## Checks
 
 Run `npm run check` for lint, TypeScript, production build and regression tests.
-None of them call the AI model. The browser test walks through the whole app
-with mocked replies; [the launch plan](docs/LAUNCH_PLAN.md) explains how to run
-it. GitHub runs both on every push.
+None of them call the AI model or a real Supabase project. Two browser tests walk
+through the guest app and through accounts with mocked replies;
+[the testing guide](docs/PHASE_1_TESTING.md) explains how to run them. GitHub runs
+all of it on every push.
 
-See [the API reference](docs/API_REFERENCE.md) for payloads and limits,
+See [the architecture](docs/ARCHITECTURE.md) for how the parts fit together,
+[the API reference](docs/API_REFERENCE.md) for payloads and limits,
 [the launch plan](docs/LAUNCH_PLAN.md) for release checks and next decisions, and
 [the launch kit](docs/LAUNCH_KIT.md) for posts and messages.
