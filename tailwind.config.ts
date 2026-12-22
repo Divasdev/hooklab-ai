@@ -55,6 +55,10 @@ const config: Config = {
           '0%': { opacity: '0', transform: 'translateY(-4px) scale(0.97)' },
           '100%': { opacity: '1', transform: 'translateY(0) scale(1)' },
         },
+        drawerIn: {
+          '0%': { transform: 'translateX(-100%)' },
+          '100%': { transform: 'translateX(0)' },
+        },
         triggerPulse: {
           '0%, 100%': {
             transform: 'scale(1)',
@@ -71,6 +75,7 @@ const config: Config = {
         drawLine: 'drawLine 780ms cubic-bezier(0.22, 1, 0.36, 1) both',
         skeletonShimmer: 'skeletonShimmer 1.45s ease-in-out infinite',
         menuIn: 'menuIn 140ms ease-out both',
+        drawerIn: 'drawerIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both',
         triggerPulse: 'triggerPulse 600ms ease-in-out 2',
       },
     },

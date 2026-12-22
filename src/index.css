@@ -33,15 +33,21 @@
   --shadow-red-glow: 0 0 16px rgba(239, 107, 107, 0.08);
   --shadow-trigger-idle: 0 0 12px rgba(217, 154, 43, 0.12);
   --shadow-trigger-peak: 0 0 28px rgba(217, 154, 43, 0.45);
-  --glow-amber-focus: 0 0 0 1px rgba(217, 154, 43, 0.4), 0 0 20px rgba(217, 154, 43, 0.12), 0 0 40px rgba(217, 154, 43, 0.06);
-  --glow-cyan-focus: 0 0 0 1px rgba(63, 188, 203, 0.4), 0 0 20px rgba(63, 188, 203, 0.12), 0 0 40px rgba(63, 188, 203, 0.06);
-  --glow-red-focus: 0 0 0 1px rgba(239, 107, 107, 0.4), 0 0 20px rgba(239, 107, 107, 0.1), 0 0 40px rgba(239, 107, 107, 0.05);
+  --glow-amber-focus:
+    0 0 0 1px rgba(217, 154, 43, 0.4), 0 0 20px rgba(217, 154, 43, 0.12),
+    0 0 40px rgba(217, 154, 43, 0.06);
+  --glow-cyan-focus:
+    0 0 0 1px rgba(63, 188, 203, 0.4), 0 0 20px rgba(63, 188, 203, 0.12),
+    0 0 40px rgba(63, 188, 203, 0.06);
+  --glow-red-focus:
+    0 0 0 1px rgba(239, 107, 107, 0.4), 0 0 20px rgba(239, 107, 107, 0.1),
+    0 0 40px rgba(239, 107, 107, 0.05);
   color-scheme: dark;
   font-family: Inter, system-ui, sans-serif;
   background: var(--bg);
 }
 
-[data-theme="night"] {
+[data-theme='night'] {
   --bg-rgb: 5 5 6;
   --surface-rgb: 12 13 16;
   --surface-elevated-rgb: 17 19 24;
@@ -54,9 +60,15 @@
   --shadow-red-glow: 0 0 14px rgba(239, 107, 107, 0.04);
   --shadow-trigger-idle: 0 0 12px rgba(217, 154, 43, 0.06);
   --shadow-trigger-peak: 0 0 24px rgba(217, 154, 43, 0.28);
-  --glow-amber-focus: 0 0 0 1px rgba(217, 154, 43, 0.3), 0 0 16px rgba(217, 154, 43, 0.06), 0 0 32px rgba(217, 154, 43, 0.03);
-  --glow-cyan-focus: 0 0 0 1px rgba(63, 188, 203, 0.3), 0 0 16px rgba(63, 188, 203, 0.06), 0 0 32px rgba(63, 188, 203, 0.03);
-  --glow-red-focus: 0 0 0 1px rgba(239, 107, 107, 0.3), 0 0 16px rgba(239, 107, 107, 0.05), 0 0 32px rgba(239, 107, 107, 0.025);
+  --glow-amber-focus:
+    0 0 0 1px rgba(217, 154, 43, 0.3), 0 0 16px rgba(217, 154, 43, 0.06),
+    0 0 32px rgba(217, 154, 43, 0.03);
+  --glow-cyan-focus:
+    0 0 0 1px rgba(63, 188, 203, 0.3), 0 0 16px rgba(63, 188, 203, 0.06),
+    0 0 32px rgba(63, 188, 203, 0.03);
+  --glow-red-focus:
+    0 0 0 1px rgba(239, 107, 107, 0.3), 0 0 16px rgba(239, 107, 107, 0.05),
+    0 0 32px rgba(239, 107, 107, 0.025);
 }
 
 * {
@@ -118,11 +130,7 @@ html {
 
 /* One-second ticks on the home page's five-second strip. */
 .strip-ticks {
-  background-image: linear-gradient(
-    90deg,
-    var(--border) 1px,
-    transparent 1px
-  );
+  background-image: linear-gradient(90deg, var(--border) 1px, transparent 1px);
   background-size: 20% 100%;
 }
 
@@ -175,17 +183,21 @@ textarea:focus {
 }
 
 textarea.focus-cyan:focus,
-textarea[class*="border-t-cyan"]:focus {
+textarea[class*='border-t-cyan']:focus {
   box-shadow: var(--glow-cyan-focus) !important;
 }
 
-textarea[class*="border-t-red"]:focus {
+textarea[class*='border-t-red']:focus {
   box-shadow: var(--glow-red-focus) !important;
 }
 
 /* Interactive button glow on hover */
 button:not(:disabled):hover {
-  transition: box-shadow 250ms ease, border-color 250ms ease, color 250ms ease, transform 100ms;
+  transition:
+    box-shadow 250ms ease,
+    border-color 250ms ease,
+    color 250ms ease,
+    transform 100ms;
 }
 
 /* ─── Shimmer Skeleton Effect ─── */
@@ -203,7 +215,7 @@ button:not(:disabled):hover {
     90deg,
     transparent 0%,
     rgba(255, 255, 255, 0.06) 40%,
-    rgba(255, 255, 255, 0.10) 50%,
+    rgba(255, 255, 255, 0.1) 50%,
     rgba(255, 255, 255, 0.06) 60%,
     transparent 100%
   );
@@ -395,5 +407,3 @@ button:not(:disabled):hover {
   white-space: nowrap;
   border-width: 0;
 }
-
-

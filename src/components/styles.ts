@@ -15,12 +15,16 @@ export const iconButton = `grid h-11 w-11 shrink-0 place-items-center rounded-md
 
 export const textLink = `text-amber underline underline-offset-4 transition-colors hover:text-primary ${focus}`;
 
+export const dangerButton = `inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-red/70 px-4 text-sm font-semibold text-red transition hover:bg-red/10 disabled:cursor-not-allowed disabled:opacity-50 ${focus}`;
+
 export const field =
   'min-h-11 w-full min-w-0 rounded-md border border-white/15 bg-bg/60 px-3 text-sm text-primary outline-none transition-colors placeholder:text-muted focus:border-cyan focus:ring-2 focus:ring-cyan/30 disabled:opacity-60';
 
 export const fieldLabel = 'mb-2 block text-sm font-medium text-secondary';
 
 export const sectionTitle = 'font-display text-xl font-semibold text-primary';
+
+export const textArea = `${field} py-2.5 leading-6`;
 
 export const ideaGrid =
   'grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))]';
