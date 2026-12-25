@@ -28,6 +28,9 @@ export const getSupabase = (): Promise<Cloud> => {
         // lib/queryClient already tries again. Both together would keep someone
         // waiting for almost half a minute before anything is said.
         db: { retry: false, timeout: 20_000 },
+        // The database shows a team's work only to versions that say this, so an
+        // older one never lists it among someone's own (private.knows_teams).
+        global: { clientInfo: { teams: '1' } },
       }),
     )
     .catch((error: unknown) => {

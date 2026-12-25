@@ -87,9 +87,14 @@ export const openDatabase = async () => {
   return db;
 };
 
-/** Runs as the API does: a role, and the id of whoever is signed in. */
-export const actAs = (db, userId, work) =>
+/** Runs as the API does: a role, the id of whoever is signed in, the headers. */
+export const actAs = (db, userId, work, headers) =>
   db.transaction(async (tx) => {
+    if (headers) {
+      await tx.query(`select set_config('request.headers', $1, true)`, [
+        JSON.stringify(headers),
+      ]);
+    }
     await tx.query(`select set_config('request.jwt.claims', $1, true)`, [
       JSON.stringify(
         userId ? { sub: userId, role: 'authenticated' } : { role: 'anon' },
@@ -396,7 +401,7 @@ export const startSupabase = async ({
     const run =
       request.headers.apikey === localSecretKey
         ? (work) => actAsServer(db, work)
-        : (work) => actAs(db, claims?.sub, work);
+        : (work) => actAs(db, claims?.sub, work, request.headers);
     const result = await run(async (tx) => {
       if (path.startsWith('/rpc/')) {
         const names = Object.keys(body ?? {});

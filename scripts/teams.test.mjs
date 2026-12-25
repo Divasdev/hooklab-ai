@@ -1653,6 +1653,67 @@ const visible = async (write) => {
   );
 }
 
+// --- An older version of the site finds a person's own work and nothing else --------
+{
+  const version = 'supabase-js/2.121.0; platform=web';
+  const { editor } = north.ids;
+  const seen = async (user, headers) => {
+    const found = {};
+    for (const table of ['projects', 'project_hooks', 'creator_profiles']) {
+      const { rows } = await actAs(
+        db,
+        user,
+        (tx) => tx.query(`select distinct user_id, team_id from ${table}`),
+        headers,
+      );
+      found[table] = rows
+        .map((row) => (row.user_id === user ? 'own' : row.team_id))
+        .sort();
+    }
+    return found;
+  };
+  const [{ id: own }] = await by.editor(
+    `insert into projects (title, platform) values ('At home', 'TikTok') returning id`,
+  );
+  await by.editor(
+    `insert into project_hooks (project_id, hook_text, framework, platform)
+     values ($1, 'Only mine.', 'STORY OPEN', 'TikTok')`,
+    [own],
+  );
+  const [{ id: shown }] = await by.editor(
+    `insert into projects (team_id, title, platform) values ($1, 'In the team', 'TikTok') returning id`,
+    [north.id],
+  );
+  await by.editor(
+    `insert into project_hooks (team_id, project_id, hook_text, framework, platform)
+     values ($1, $2, 'For everyone here.', 'STORY OPEN', 'TikTok')`,
+    [north.id, shown],
+  );
+  const everything = await seen(editor, {
+    'x-client-info': `${version}; teams=1`,
+  });
+  for (const [table, owners] of Object.entries(everything)) {
+    assert.ok(owners.includes(north.id), `${table}: the team is there`);
+  }
+  // What the version before teams sends, and something that only looks right.
+  for (const info of [version, `${version}; teams=10`, 'teams=1', '']) {
+    assert.deepEqual(
+      await seen(editor, { 'x-client-info': info }),
+      { projects: ['own'], project_hooks: ['own'], creator_profiles: ['own'] },
+      `Nothing of the team for "${info}"`,
+    );
+  }
+  // Without the header nothing is known about the version: the usual rules.
+  assert.deepEqual(await seen(editor, {}), everything);
+  assert.deepEqual(await seen(editor), everything);
+  // The word opens nothing for someone who isn't in the team.
+  const outside = await seen(priya, { 'x-client-info': `${version}; teams=1` });
+  assert.ok(
+    Object.values(outside).every((owners) => !owners.includes(north.id)),
+  );
+  await by.editor('delete from projects where id = $1', [own]);
+}
+
 // --- Limits, and the end of a team ----------------------------------------------------------------
 {
   const names = await by.admin(
