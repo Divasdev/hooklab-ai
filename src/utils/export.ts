@@ -42,13 +42,18 @@ export const buildHooksCsv = (hooks: HookResult[]): string => {
   const rows = hooks.map((hook) => [
     hook.framework,
     hook.text,
-    hook.why,
-    hook.on_screen_text ?? '',
-    hook.visual ?? '',
-    hook.scores.curiosity,
-    hook.scores.clarity,
-    hook.scores.scroll_stop,
-    hook.scores.platform_fit,
+    hook.outdated ? '' : hook.why,
+    hook.outdated ? '' : (hook.on_screen_text ?? ''),
+    hook.outdated ? '' : (hook.visual ?? ''),
+    // Scores of an older wording would be wrong next to the new one.
+    ...(hook.outdated
+      ? ['', '', '', '']
+      : [
+          hook.scores.curiosity,
+          hook.scores.clarity,
+          hook.scores.scroll_stop,
+          hook.scores.platform_fit,
+        ]),
   ]);
 
   return [header, ...rows]

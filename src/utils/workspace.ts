@@ -2,7 +2,6 @@ import {
   creatorGoals,
   creatorTypes,
   maxNicheLength,
-  maxWinners,
   type CreatorContext,
   type CreatorGoal,
   type CreatorProfile,
@@ -10,24 +9,28 @@ import {
   type VoiceProfile,
 } from '../types/creator';
 import { languages, platforms } from '../types/hooks';
+import { verdicts, type Verdict } from '../types/results';
 import type { HookLanguage, Platform } from '../types/hooks';
 import {
   efforts,
+  ideaStarts,
   purposes,
   studioLimits,
   type Effort,
+  type IdeaStart,
+  type IdeaWishes,
   type PlannedVideo,
   type Purpose,
   type VideoIdea,
 } from '../types/studio';
 import { getAccountState } from './account';
 import { dnaStore } from './creatorDna';
-import { addDays, isDay, toDay } from './dates';
+import { isDay } from './dates';
 import { createId, createLocalStore } from './localStore';
+import { winsStore } from './wins';
 
 /**
- * Everything the creator builds up: who they are, their ideas, chat, week and
- * results. It is kept in this browser, apart
+ * Everything the creator builds up: who they are, their ideas, week and results. It is kept in this browser, apart
  * from what an account saves (see services/). Stored data can be old, edited or
  * from a backup, so each reader keeps what is valid and drops the rest.
  */
@@ -106,31 +109,62 @@ export const voiceSamplesStore = createLocalStore(
 
 // --- Ideas ------------------------------------------------------------------
 
-export const parseIdea = (value: unknown): VideoIdea | null => {
+/** An idea that can be told apart from every other one. */
+export type KnownIdea = VideoIdea & { id: string };
+
+export const parseIdea = (value: unknown): KnownIdea | null => {
   if (!isRecord(value)) return null;
   const title = text(value.title, studioLimits.title);
-  const angle = text(value.angle, 400);
-  const hook = text(value.hook, 300);
-  if (!title || !angle || !hook) return null;
+  if (!title.trim()) return null;
   const fillIn = text(value.fill_in, 200);
   const numbers = texts(value.check_numbers, 5, 40);
+  const goal = oneOf<Purpose>(purposes, value.goal);
+  const facts = text(value.facts, studioLimits.facts);
+  const series = text(value.series, studioLimits.series);
+  const platform = oneOf<Platform>(platforms, value.platform);
+  const language = oneOf<HookLanguage>(languages, value.language);
+  const because = text(value.because, 200);
   return {
+    // Ideas from before they had one get the same id every time they are read.
+    id: text(value.id, 80) || `title:${title.slice(0, 74)}`,
     title,
-    angle,
-    hook,
+    // Only a creator's own idea can be without these.
+    angle: text(value.angle, 400),
+    hook: text(value.hook, 300),
     format: text(value.format, 40) || 'Short video',
-    shots: texts(value.shots, 5, 200),
+    shots: texts(value.shots, 8, 200),
     effort: oneOf<Effort>(efforts, value.effort) ?? 'medium',
     ...(fillIn ? { fill_in: fillIn } : {}),
     ...(numbers.length > 0 ? { check_numbers: numbers } : {}),
+    ...(goal ? { goal } : {}),
+    ...(facts ? { facts } : {}),
+    ...(series ? { series } : {}),
+    ...(because ? { because } : {}),
+    ...(platform ? { platform } : {}),
+    ...(language ? { language } : {}),
   };
 };
 
 export interface IdeaBatch {
   day: string;
   focus: string;
-  ideas: VideoIdea[];
+  ideas: KnownIdea[];
+  /** What was asked for besides the text, so one idea can be asked again. */
+  wishes: IdeaWishes;
 }
+
+const parseWishes = (value: unknown): IdeaWishes => {
+  const wishes = isRecord(value) ? value : {};
+  return Object.fromEntries(
+    Object.entries({
+      start: oneOf<IdeaStart>(ideaStarts, wishes.start),
+      effort: oneOf<Effort>(efforts, wishes.effort),
+      goal: oneOf<Purpose>(purposes, wishes.goal),
+      platform: oneOf<Platform>(platforms, wishes.platform),
+      language: oneOf<HookLanguage>(languages, wishes.language),
+    }).filter(([, wish]) => wish !== undefined),
+  );
+};
 
 export const ideasStore = createLocalStore(
   'hooklab_ideas_today',
@@ -141,15 +175,18 @@ export const ideasStore = createLocalStore(
       day: value.day,
       focus: text(value.focus, studioLimits.focus),
       ideas,
+      wishes: parseWishes(value.wishes),
     };
   },
 );
 
-export interface SavedIdea extends VideoIdea {
-  id: string;
+export interface SavedIdea extends KnownIdea {
   createdAt: number;
+  /** The project it belongs to. Only accounts have projects. */
+  projectId?: string | null;
 }
 
+/** For a browser. An account has room for more. */
 export const savedIdeaLimit = 100;
 export const savedIdeasStore = createLocalStore(
   'hooklab_saved_ideas',
@@ -161,7 +198,6 @@ export const savedIdeasStore = createLocalStore(
         if (!idea || !isRecord(item)) return null;
         return {
           ...idea,
-          id: text(item.id, 80) || createId(),
           createdAt: time(item.createdAt),
         };
       },
@@ -169,91 +205,35 @@ export const savedIdeasStore = createLocalStore(
     ),
 );
 
-export const toggleSavedIdea = (idea: VideoIdea): void => {
-  savedIdeasStore.set((saved) =>
-    saved.some(({ title }) => title === idea.title)
-      ? saved.filter(({ title }) => title !== idea.title)
-      : [{ ...idea, id: createId(), createdAt: Date.now() }, ...saved].slice(
-          0,
-          savedIdeaLimit,
-        ),
-  );
-};
-
-/** Titles marked "Not for me", newest first; sent so they don't come back. */
+/**
+ * Ideas marked "Not for me", newest first. Their titles are sent along so they
+ * don't come back. Older versions of the app kept only the titles.
+ */
+export const dismissedLimit = 50;
 export const dismissedStore = createLocalStore(
   'hooklab_dismissed_ideas',
-  (value): string[] => texts(value, studioLimits.avoid, studioLimits.title),
-);
-
-export const dismissIdea = (idea: VideoIdea): void => {
-  dismissedStore.set((titles) =>
-    [idea.title, ...titles.filter((title) => title !== idea.title)].slice(
-      0,
-      studioLimits.avoid,
+  (value): KnownIdea[] =>
+    list(
+      value,
+      (item) => parseIdea(typeof item === 'string' ? { title: item } : item),
+      dismissedLimit,
     ),
-  );
-  ideasStore.set((batch) =>
-    batch
-      ? {
-          ...batch,
-          ideas: batch.ideas.filter(({ title }) => title !== idea.title),
-        }
-      : batch,
-  );
-};
+);
 
 /** What new ideas should steer clear of: rejected first, then recently seen. */
-export const titlesToAvoid = (): string[] =>
+export const titlesToAvoid = (saved: readonly VideoIdea[]): string[] =>
   [
-    ...new Set([
-      ...dismissedStore.get(),
-      ...(ideasStore.get()?.ideas ?? []).map(({ title }) => title),
-      ...savedIdeasStore.get().map(({ title }) => title),
-    ]),
+    ...new Set(
+      [
+        ...dismissedStore.get().slice(0, 12),
+        ...(ideasStore.get()?.ideas ?? []),
+        ...saved,
+        ...dismissedStore.get().slice(12),
+      ].map(({ title }) => title),
+    ),
   ].slice(0, studioLimits.avoid);
 
-/** The text an idea starts with on the Create page. */
-export const ideaToScript = (idea: VideoIdea): string =>
-  `${idea.title}\n${idea.angle}\nFirst line idea: ${idea.hook}`;
-
-// --- Ask --------------------------------------------------------------------
-
-export interface ChatTurn {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-  suggestions?: string[];
-  video_idea?: string;
-}
-
-export const chatTurnLimit = 40;
-export const chatStore = createLocalStore('hooklab_chat', (value): ChatTurn[] =>
-  list(
-    value,
-    (item) => {
-      if (!isRecord(item)) return null;
-      const role = oneOf(['user', 'assistant'] as const, item.role);
-      const message = text(item.text, studioLimits.answer);
-      if (!role || !message) return null;
-      const idea = text(item.video_idea, 500);
-      return {
-        id: text(item.id, 80) || createId(),
-        role,
-        text: message,
-        ...(role === 'assistant'
-          ? {
-              suggestions: texts(item.suggestions, 3, 80),
-              ...(idea ? { video_idea: idea } : {}),
-            }
-          : {}),
-      };
-    },
-    chatTurnLimit,
-  ),
-);
-
-// --- The week ---------------------------------------------------------------
+// --- The week plan from before the calendar -----------------------------------
 
 export const videoStatuses = ['todo', 'filmed', 'posted'] as const;
 export type VideoStatus = (typeof videoStatuses)[number];
@@ -264,6 +244,7 @@ export interface ScheduledVideo extends PlannedVideo {
   status: VideoStatus;
 }
 
+/** Only read now: utils/guestCalendar and the Plan page copy it from here. */
 export interface WeekPlan {
   theme: string;
   startDay: string;
@@ -296,27 +277,9 @@ export const weekStore = createLocalStore(
   },
 );
 
-/** Spreads the videos over seven days, leaving gaps between them. */
-export const scheduleWeek = (
-  theme: string,
-  videos: PlannedVideo[],
-  startDay: string,
-): WeekPlan => ({
-  theme,
-  startDay,
-  videos: videos.map((video, index) => ({
-    ...video,
-    id: createId(),
-    day: addDays(startDay, Math.floor((index * 7) / videos.length)),
-    status: 'todo',
-  })),
-});
+// --- The list of posted hooks from before posted videos -----------------------
 
-// --- Results ----------------------------------------------------------------
-
-export const verdicts = ['worked', 'average', 'flopped'] as const;
-export type Verdict = (typeof verdicts)[number];
-
+/** Only read now: utils/browserResults carries these over to posted videos. */
 export interface PostedHook {
   id: string;
   text: string;
@@ -350,114 +313,8 @@ const parsePosted = (item: unknown): PostedHook | null => {
 export const resultsStore = createLocalStore(
   'hooklab_results',
   (value): PostedHook[] => list(value, parsePosted, postedLimit),
+  { everywhere: true },
 );
-
-export const isPosted = (
-  posted: PostedHook[],
-  hook: string,
-  platform: Platform,
-): boolean =>
-  posted.some((item) => item.text === hook && item.platform === platform);
-
-export const togglePosted = (
-  hook: Pick<PostedHook, 'text' | 'framework' | 'platform'>,
-): boolean => {
-  const added = !isPosted(resultsStore.get(), hook.text, hook.platform);
-  resultsStore.set((posted) =>
-    added
-      ? [{ ...hook, id: createId(), day: toDay() }, ...posted].slice(
-          0,
-          postedLimit,
-        )
-      : posted.filter(
-          (item) => item.text !== hook.text || item.platform !== hook.platform,
-        ),
-  );
-  return added;
-};
-
-/** For hooks written before HookLab, or changed before posting. */
-export const addPosted = (
-  hook: Omit<PostedHook, 'id' | 'day'> & { day?: string },
-): void => {
-  resultsStore.set((posted) =>
-    [{ day: toDay(), ...hook, id: createId() }, ...posted].slice(
-      0,
-      postedLimit,
-    ),
-  );
-};
-
-export const removePosted = (id: string): void => {
-  resultsStore.set((posted) => posted.filter((item) => item.id !== id));
-};
-
-export const updateScheduled = (
-  id: string,
-  change: Partial<Pick<ScheduledVideo, 'day' | 'status'>>,
-): void => {
-  weekStore.set((plan) =>
-    plan
-      ? {
-          ...plan,
-          videos: plan.videos.map((video) =>
-            video.id === id ? { ...video, ...change } : video,
-          ),
-        }
-      : plan,
-  );
-};
-
-export const updatePosted = (
-  id: string,
-  change: Partial<Pick<PostedHook, 'verdict' | 'views'>>,
-): void => {
-  resultsStore.set((posted) =>
-    posted.map((item) => (item.id === id ? { ...item, ...change } : item)),
-  );
-};
-
-/** Posted at least two days ago and still without a result. */
-export const waitingForResult = (
-  posted: PostedHook[],
-  today: string = toDay(),
-): PostedHook[] => {
-  const cutOff = addDays(today, -2);
-  return posted.filter((item) => !item.verdict && item.day <= cutOff);
-};
-
-export const pickWinners = (posted: PostedHook[]): PostedHook[] =>
-  posted
-    .filter((item) => item.verdict === 'worked')
-    .sort((a, b) => (b.views ?? 0) - (a.views ?? 0))
-    .slice(0, maxWinners);
-
-export interface FrameworkRecord {
-  framework: string;
-  worked: number;
-  total: number;
-}
-
-/** Fewer than this and a pattern is only luck. */
-export const resultsForPattern = 5;
-
-export const frameworkRecords = (posted: PostedHook[]): FrameworkRecord[] => {
-  const judged = posted.filter((item) => item.verdict && item.framework);
-  if (judged.length < resultsForPattern) return [];
-  const records = new Map<string, FrameworkRecord>();
-  for (const { framework, verdict } of judged) {
-    const record = records.get(framework) ?? { framework, worked: 0, total: 0 };
-    record.total += 1;
-    if (verdict === 'worked') record.worked += 1;
-    records.set(framework, record);
-  }
-  return [...records.values()]
-    .filter(({ total }) => total >= 2)
-    .sort(
-      (a, b) => b.worked / b.total - a.worked / a.total || b.total - a.total,
-    )
-    .slice(0, 5);
-};
 
 // --- What is sent with a request ----------------------------------------------
 
@@ -472,10 +329,11 @@ export const buildCreatorContext = (): CreatorContext | undefined => {
   const basics = { profile, ...(dna ? { dna } : {}) };
   if (getAccountState().status?.plan !== 'pro') return basics;
   const voice = voiceStore.get();
-  const winners = pickWinners(resultsStore.get()).map((item) => item.text);
+  const { hooks, reasons } = winsStore.get();
   return {
     ...basics,
     ...(voice ? { voice } : {}),
-    ...(winners.length > 0 ? { winners } : {}),
+    ...(hooks.length > 0 ? { winners: hooks } : {}),
+    ...(reasons.length > 0 ? { reasons } : {}),
   };
 };

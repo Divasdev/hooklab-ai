@@ -1,9 +1,23 @@
 import { historyStore } from '../hooks/useHistory';
-import { isOwnKey, scopedKey } from '../lib/accountScope';
+import { getAccountId, isOwnKey, scopedKey } from '../lib/accountScope';
+import { chatStore } from './chat';
+import {
+  browserResultsStore,
+  movedResultsStore,
+  settledResultsStore,
+} from './browserResults';
+import {
+  guestCalendarStore,
+  guestZoneStore,
+  settledWeekStore,
+} from './guestCalendar';
+import { guestPostsStore } from './guestPosts';
+import { guestProductionsStore } from './guestProductions';
+import { guestResearchStore } from './guestResearch';
+import { guestScriptsStore, guestVersionsStore } from './guestScripts';
 import type { LocalStore } from './localStore';
 import { parseSavedHooks, savedHooksKey } from './savedHooks';
 import {
-  chatStore,
   dismissedStore,
   ideasStore,
   profileStore,
@@ -13,6 +27,7 @@ import {
   voiceStore,
   weekStore,
 } from './workspace';
+import { weekDraftStore, wishesStore } from './weekBuilder';
 
 const backupApp = 'hooklab';
 
@@ -23,9 +38,22 @@ const stores: LocalStore<unknown>[] = [
   ideasStore,
   savedIdeasStore,
   dismissedStore,
+  guestScriptsStore,
+  guestVersionsStore,
+  guestProductionsStore,
+  guestPostsStore,
+  guestResearchStore,
   chatStore,
   weekStore,
+  settledWeekStore,
+  guestCalendarStore,
+  guestZoneStore,
+  wishesStore,
+  weekDraftStore,
   resultsStore,
+  settledResultsStore,
+  browserResultsStore,
+  movedResultsStore,
   historyStore,
 ] as LocalStore<unknown>[];
 
@@ -40,12 +68,15 @@ const isUsable = (key: string, value: unknown): boolean => {
   return stores.some((store) => store.key === key && store.accepts(value));
 };
 
+/** A person's own copy, also while they have a team's workspace open. */
+const ownKey = (key: string): string => scopedKey(key, getAccountId());
+
 /** Everything except the Pro key, which is a password and stays out of files. */
 export const buildBackup = (now: Date = new Date()): string => {
   const data: Record<string, unknown> = {};
   for (const key of [savedHooksKey, ...stores.map((store) => store.key)]) {
     try {
-      const raw = localStorage.getItem(scopedKey(key));
+      const raw = localStorage.getItem(ownKey(key));
       const value: unknown = raw === null ? null : JSON.parse(raw);
       if (isUsable(key, value)) data[key] = value;
     } catch {
@@ -80,7 +111,22 @@ export const readBackup = (file: string): Map<string, unknown> | null => {
 export const restoreBackup = (backup: Map<string, unknown>): boolean => {
   try {
     for (const [key, value] of backup) {
-      localStorage.setItem(scopedKey(key), JSON.stringify(value));
+      localStorage.setItem(ownKey(key), JSON.stringify(value));
+    }
+    // A week plan from an older file has yet to be put in the calendar.
+    if (backup.has(weekStore.key) && !backup.has(settledWeekStore.key)) {
+      localStorage.removeItem(ownKey(settledWeekStore.key));
+    }
+    // The same for posted hooks from before posted videos had numbers.
+    if (backup.has(resultsStore.key) && !backup.has(settledResultsStore.key)) {
+      localStorage.removeItem(ownKey(settledResultsStore.key));
+    }
+    // Videos from an older file may not be in the account yet: ask again.
+    if (
+      backup.has(browserResultsStore.key) &&
+      !backup.has(movedResultsStore.key)
+    ) {
+      localStorage.removeItem(ownKey(movedResultsStore.key));
     }
     return true;
   } catch {

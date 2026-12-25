@@ -28,9 +28,10 @@ export const clearToasts = (): void => set([]);
 export const showToast = (
   message: string,
   options: Partial<Pick<Toast, 'tone' | 'action'>> = {},
-): void => {
+): number => {
   const toast: Toast = { id: nextId, message, tone: 'done', ...options };
   nextId += 1;
   // The same message twice in a row is one message.
   set([...toasts.filter((item) => item.message !== message), toast].slice(-3));
+  return toast.id;
 };

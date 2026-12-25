@@ -5,4 +5,5 @@ export const sidebarStore = createLocalStore(
   'hooklab_sidebar',
   (value): 'open' | 'narrow' | null =>
     value === 'open' || value === 'narrow' ? value : null,
+  { everywhere: true },
 );

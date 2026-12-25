@@ -14,6 +14,8 @@ export type ProductEvent =
   | 'hook_image_saved'
   | 'hook_rewritten'
   | 'outline_built'
+  | 'script_written'
+  | 'script_exported'
   | 'practice_finished'
   | 'results_exported'
   | 'template_used'
@@ -37,7 +39,8 @@ export const trackEvent = (
 
 /**
  * The address as page counts may see it. Queries can hold sign-in codes and
- * shared hooks, and project addresses hold an id, so only campaign tags stay.
+ * shared hooks, and project and deal addresses hold an id, so only campaign
+ * tags stay.
  */
 export const publicAddress = (address: string): string => {
   const url = new URL(address);
@@ -45,6 +48,8 @@ export const publicAddress = (address: string): string => {
     if (!/^(utm_[a-z]+|ref)$/.test(name)) url.searchParams.delete(name);
   }
   url.hash = '';
-  url.pathname = url.pathname.replace(/^\/projects\/.+/, '/projects/id');
+  url.pathname = url.pathname
+    .replace(/^\/projects\/.+/, '/projects/id')
+    .replace(/^\/deals\/(?!media-kit\/?$).+/, '/deals/id');
   return url.href;
 };

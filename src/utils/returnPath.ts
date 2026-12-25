@@ -1,6 +1,6 @@
 /** Pages someone may be sent to after signing in. */
 const pages =
-  /^\/(dashboard|studio\/hooks|projects(\/[0-9a-f-]{36})?|creator-profile|settings|onboarding|app(\/[a-z]+)?)\/?([?#].*)?$/;
+  /^\/(dashboard|studio\/(hooks|scripts)|projects(\/[0-9a-f-]{36})?|deals(\/([0-9a-f-]{36}|media-kit))?|creator-profile|settings|onboarding|team|join|app(\/[a-z]+)?)\/?([?#].*)?$/;
 
 export const homePath = '/dashboard';
 

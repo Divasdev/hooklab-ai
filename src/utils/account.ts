@@ -1,3 +1,5 @@
+import { onAccountChange } from '../lib/accountScope';
+import { sessionHeader } from '../lib/sessionHeader';
 import type {
   AccountStatus,
   MeteredAction,
@@ -58,7 +60,10 @@ const isAccountStatus = (value: unknown): value is AccountStatus => {
 const requestStatus = async (key: string): Promise<AccountStatus | null> => {
   try {
     const response = await fetch('/api/account', {
-      headers: key ? { 'X-HookLab-License': key } : {},
+      headers: {
+        ...(key ? { 'X-HookLab-License': key } : {}),
+        ...(await sessionHeader()),
+      },
     });
     const payload: unknown = await response.json();
     return response.ok && isAccountStatus(payload) ? payload : null;
@@ -88,6 +93,12 @@ export const refreshAccount = (): Promise<AccountStatus | null> => {
   pending = { state: initial, request };
   return request;
 };
+
+// Another person, or a guest again: their plan and usage are other numbers.
+onAccountChange(() => {
+  setState({ status: null });
+  if (listeners.size > 0) void refreshAccount();
+});
 
 /** Updates the meter from the usage a metered response reported. */
 export const applyUsage = (snapshot: UsageSnapshot): void => {
