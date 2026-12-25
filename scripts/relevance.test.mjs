@@ -1,9 +1,17 @@
 import { strict as assert } from 'node:assert';
 
-import {
-  extractTopicAnchors,
-  isGenerationGrounded,
-} from '../src/server/relevance.ts';
+import { build } from 'esbuild';
+
+const { outputFiles } = await build({
+  entryPoints: ['src/server/relevance.ts'],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  write: false,
+});
+const { extractTopicAnchors, isGenerationGrounded } = await import(
+  `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`
+);
 
 const aviationRequest = {
   script:
