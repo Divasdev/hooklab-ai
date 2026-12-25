@@ -43,6 +43,7 @@ saving it, or point `PLAYWRIGHT_MODULE` at a copy you have:
 npm install --no-save playwright
 export PLAYWRIGHT_CHANNEL=chrome      # the Chrome you already have
 npm run test:ui:accounts              # sign-up, projects, two people on one computer
+npm run test:ui:journey               # one video, from sign-up to its results
 npm run test:ui:studio                # an idea to a finished script
 npm run test:ui:film                  # a script to the last take
 npm run test:ui:posts                 # a script to a published post
@@ -57,7 +58,7 @@ npm run dev -- --port 5174            # in another window, then:
 npm run test:ui                       # everything a guest can do
 ```
 
-All but the last start the site themselves. From `test:ui:studio` on they answer with
+All but the last start the site themselves. From `test:ui:journey` on they answer with
 the site's own server code; only the AI and the database are stand-ins. To run one part, add
 words from its name: `npm run test:ui:studio -- "phone: idea"`. `TEST_BASE_URL` points
 `test:ui` at another address.

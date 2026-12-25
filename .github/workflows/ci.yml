@@ -47,6 +47,8 @@ jobs:
       # Starts its own site next to a stand-in for Supabase: no keys needed.
       - name: Walk through accounts, projects and settings
         run: npm run test:ui:accounts
+      - name: Take one video from sign-up to its results
+        run: npm run test:ui:journey
       - name: Walk from an idea to a finished script
         run: npm run test:ui:studio
       - name: Walk from a script to the last take

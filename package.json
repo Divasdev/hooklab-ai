@@ -39,6 +39,7 @@
     "test:teams": "node scripts/teams.test.mjs && node scripts/teams-app.test.mjs",
     "test:local": "node scripts/local.test.mjs",
     "test:ui": "node scripts/ui-smoke.mjs",
+    "test:ui:journey": "node scripts/ui-journey.mjs",
     "test:ui:accounts": "node scripts/ui-accounts.mjs",
     "test:ui:studio": "node scripts/ui-studio.mjs",
     "test:ui:film": "node scripts/ui-film.mjs",
