@@ -33,10 +33,6 @@ import { useLocalStore } from './hooks/useLocalStore';
 import { usePageMeta } from './hooks/usePageMeta';
 import { useCan } from './hooks/useTeams';
 import { getAccountId } from './lib/accountScope';
-import { Ask } from './pages/Ask';
-import { Create } from './pages/Create';
-import { LibraryPage } from './pages/Library';
-import { PlanPage } from './pages/Plan';
 import { Setup } from './pages/Setup';
 import { Today } from './pages/Today';
 import { You } from './pages/You';
@@ -56,6 +52,38 @@ const loadWorkspace = () => import('./layouts/WorkspaceLayout');
 if (getAccountId()) void loadWorkspace().catch(() => undefined);
 
 const WorkspaceLayout = lazy(loadWorkspace);
+
+/** The big pages behind the main tabs, by the start of their address. */
+const mainPages = {
+  '/app/create': () => import('./pages/Create'),
+  '/app/ask': () => import('./pages/Ask'),
+  '/app/plan': () => import('./pages/Plan'),
+  '/app/library': () => import('./pages/Library'),
+};
+const Create = lazy(() =>
+  mainPages['/app/create']().then((page) => ({ default: page.Create })),
+);
+const Ask = lazy(() =>
+  mainPages['/app/ask']().then((page) => ({ default: page.Ask })),
+);
+const PlanPage = lazy(() =>
+  mainPages['/app/plan']().then((page) => ({ default: page.PlanPage })),
+);
+const LibraryPage = lazy(() =>
+  mainPages['/app/library']().then((page) => ({ default: page.LibraryPage })),
+);
+// The one that is asked for right away; the rest once there is nothing to do,
+// so that changing tabs never waits.
+for (const [address, load] of Object.entries(mainPages)) {
+  const fetchIt = (): void => void load().catch(() => undefined);
+  const isWanted =
+    window.location.pathname.startsWith(address) ||
+    (address === '/app/create' &&
+      window.location.pathname.startsWith('/studio/hooks'));
+  if (isWanted) fetchIt();
+  else window.setTimeout(fetchIt, 2500);
+}
+
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Scripts = lazy(() => import('./pages/Scripts'));
 const Projects = lazy(() => import('./pages/Projects'));
@@ -305,7 +333,9 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
   const keep = (name: Page, content: ReactNode): ReactNode =>
     visited.has(name) || page === name ? (
       <div key={name} hidden={page !== name || asksFirst}>
-        <ErrorBoundary resetKey={pathname}>{content}</ErrorBoundary>
+        <ErrorBoundary resetKey={pathname}>
+          <Suspense fallback={<PageLoading />}>{content}</Suspense>
+        </ErrorBoundary>
       </div>
     ) : null;
   const show = (name: Page, content: ReactNode): ReactNode =>
@@ -371,12 +401,7 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
           onScript={openScript}
         />,
       )}
-      {keep(
-        'scripts',
-        <Suspense fallback={<PageLoading />}>
-          <Scripts active={page === 'scripts'} />
-        </Suspense>,
-      )}
+      {keep('scripts', <Scripts active={page === 'scripts'} />)}
       {profile
         ? keep(
             'ask',
@@ -397,9 +422,7 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
             onScript={openScript}
           />
         ) : (
-          <Suspense fallback={<PageLoading />}>
-            <PlanReader />
-          </Suspense>
+          <PlanReader />
         ),
       )}
       {show(
