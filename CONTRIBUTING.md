@@ -17,8 +17,8 @@ Thanks for your interest in improving HookLab.AI! Here are guidelines for develo
    npm run check
    ```
 
-3. If you changed the interface, run the browser test too. It is described at
-   the end of [the launch plan](docs/LAUNCH_PLAN.md).
+3. If you changed the interface, run the browser tests too. They are described
+   in [the testing guide](docs/TESTING.md).
 
 ## Commit Conventions
 

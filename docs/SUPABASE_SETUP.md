@@ -7,10 +7,10 @@ open here yet.
 Allow about an hour. Steps 1 to 5 turn on accounts with email and password.
 Steps 6 and 7 are needed before you open sign-up to the public.
 
-None of this has been run against a real Supabase or Google project yet. The
-tests use a stand-in on real Postgres rules (see
-[PHASE_1_TESTING.md](PHASE_1_TESTING.md)), so go through the checklist at the end
-once.
+This is one part of [the setup guide](PHASE_8_SETUP.md), which has the order for
+everything. None of it has been run against a real Supabase or Google project yet. The
+tests use a stand-in on real Postgres rules (see [TESTING.md](TESTING.md)), so go
+through the checklist at the end once.
 
 ## 1. Create a project
 
@@ -27,7 +27,7 @@ Better still, make two projects: one to try things in and one for the live site.
 
 ## 2. Create the tables
 
-The three files in `supabase/migrations/` create every table, access rule and
+The eleven files in `supabase/migrations/` create every table, access rule and
 the picture bucket. They only add things. Run them once, in the order of their
 names.
 
@@ -47,6 +47,14 @@ continue with the next:
 1. `20261222090000_accounts.sql`
 2. `20261222090100_projects_and_hooks.sql`
 3. `20261222090200_avatars.sql`
+4. `20261223090000_ideas_and_scripts.sql`
+5. `20261224090000_productions.sql`
+6. `20261225090000_calendar_and_posts.sql`
+7. `20261226090000_research.sql`
+8. `20261226100000_results.sql`
+9. `20261227090000_billing.sql`
+10. `20261228090000_teams.sql`
+11. `20261228100000_deals.sql`
 
 If you start in the browser and move to the command line later, tell it what has
 already run, once per file:
@@ -55,11 +63,25 @@ already run, once per file:
 npx supabase migration repair --status applied 20261222090000 --remote
 npx supabase migration repair --status applied 20261222090100 --remote
 npx supabase migration repair --status applied 20261222090200 --remote
+npx supabase migration repair --status applied 20261223090000 --remote
+npx supabase migration repair --status applied 20261224090000 --remote
+npx supabase migration repair --status applied 20261225090000 --remote
+npx supabase migration repair --status applied 20261226090000 --remote
+npx supabase migration repair --status applied 20261226100000 --remote
+npx supabase migration repair --status applied 20261227090000 --remote
+npx supabase migration repair --status applied 20261228090000 --remote
+npx supabase migration repair --status applied 20261228100000 --remote
 ```
 
-**Check it.** Table Editor shows seven tables: `profiles`, `creator_profiles`,
-`user_preferences`, `projects`, `project_hooks`, `saved_hooks` and
-`generation_history`. None may be marked as unrestricted.
+**Check it.** Table Editor shows thirty-five tables: `profiles`, `creator_profiles`,
+`user_preferences`, `projects`, `project_hooks`, `saved_hooks`,
+`generation_history`, `saved_ideas`, `scripts`, `script_versions`,
+`script_productions`, `calendar_entries`, `publish_sets`, `research_sources`,
+`voice_profiles`, `posted_videos`, `metric_snapshots`, `billing_customers`,
+`billing_subscriptions`, `billing_payments`, `billing_events`, `teams`,
+`team_members`, `team_invitations`, `team_activity`, `assignments`, `comments`,
+`reviews`, `review_links`, `deals`, `deal_contacts`, `deal_deliverables`,
+`deal_fees`, `deal_payments` and `media_kits`. None may be marked as unrestricted.
 
 ## 3. Check the picture bucket
 
@@ -192,7 +214,9 @@ to Supabase (paid) and have your branding verified.
 - Set `VITE_CONTACT_EMAIL` in Vercel. The privacy page and Settings tell people to
   write there to have their account removed, because the app has no button for it
   yet. To remove someone: **Authentication > Users > Delete user**. The database
-  deletes their rows with it. Delete their folder in the `avatars` bucket as well.
+  deletes their rows with it. Delete their folder in the `avatars` bucket as well. The
+  database refuses while they have a running subscription (cancel it in Razorpay first)
+  or own a team with other people in it (they hand it over or delete it first).
 - Read `/privacy` and `/terms`. They now describe accounts, and are drafts.
 - Check what your Supabase plan includes. Free projects are paused when nobody
   uses them for a while, and have no automatic backups to restore from.

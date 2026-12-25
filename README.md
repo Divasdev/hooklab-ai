@@ -1,6 +1,6 @@
 # HookLab.AI
 
-HookLab.AI is an AI content workspace for short-video creators. It learns what you make, then helps you decide what to film and how to open it: ideas that fit, opening lines, answers to your questions and, on Pro, a weekly plan written in your own voice. It works in English, Hinglish and Hindi.
+HookLab.AI is an AI content workspace for short-video creators. It learns what you make, then helps you decide what to film and how to open it: ideas that fit, opening lines, scripts, a calendar for filming and posting, titles and captions for each platform, and answers to your questions. It works in English, Hinglish and Hindi.
 
 Everything works without signing up. A free account adds projects, a fuller creator profile (Creator DNA), and saved hooks and history on every device.
 
@@ -29,10 +29,14 @@ Everything works without signing up. A free account adds projects, a fuller crea
    Wi-Fi, use `npm run dev:phone`. Don't do that on a public network: anyone on it
    could use your AI key.
 
-4. Accounts are optional. Without them the app runs for guests. To try them with
-   nothing to sign up for, run `npm run supabase:local` and put the two settings it
-   prints in `.env.local`. To connect a real project, follow
-   [the Supabase guide](docs/SUPABASE_SETUP.md).
+4. Accounts are optional. Without them the app runs for guests. To try everything
+   with nothing to sign up for, run `npm run dev:local` instead: it starts the site
+   with sample accounts and sample AI, and prints how to sign in. Your `.env.local`
+   isn't used.
+
+5. To run it for real, follow [the setup guide](docs/PHASE_8_SETUP.md).
+   `npm run setup:check` lists what is set in `.env.local` and what is missing, by
+   name.
 
 ## Deployment Instructions
 
@@ -45,7 +49,7 @@ Vercel is the easiest way to deploy this application because it natively support
 1. Push your code to a GitHub repository.
 2. Go to [Vercel](https://vercel.com/) and click **Add New Project**.
 3. Import your repository.
-4. **Environment Variables**: Add `GEMINI_API_KEY` in the Environment Variables section. For accounts, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` after following [the Supabase guide](docs/SUPABASE_SETUP.md). See `.env.example` for the optional limit and Pro settings.
+4. **Environment Variables**: Add `GEMINI_API_KEY` in the Environment Variables section. For accounts, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` after following [the Supabase guide](docs/SUPABASE_SETUP.md). See `.env.example` for the other settings and [the setup guide](docs/PHASE_8_SETUP.md) for the order to do it in.
 5. Vercel will automatically detect the Vite build settings (`npm run build`, `dist` output directory) and the Serverless Functions in the `/api` directory.
 6. Click **Deploy**.
 
@@ -69,18 +73,19 @@ If you prefer to decouple the frontend and backend, you must split the applicati
 
 ## Pages
 
-| Address              | What it is                                                                                |
-| -------------------- | ----------------------------------------------------------------------------------------- |
-| `/`                  | Home page: what it does, examples, pricing and FAQ                                        |
-| `/for/travel`        | One page per niche with worked examples (also food, fitness, education, finance and tech) |
-| `/app/setup`         | Three questions about the creator; `?type=travel` answers the first                       |
-| `/app`               | **Today**: six ideas to film, and what still needs a result                               |
-| `/app/create`        | **Create**: ten hooks, Roast, Compare, practice and script outline                        |
-| `/app/ask`           | **Ask**: a chat that knows what the creator makes                                         |
-| `/app/plan`          | **Plan** (Pro): a week of videos, with calendar and CSV export                            |
-| `/app/library`       | **Library**: saved hooks and ideas, results and history                                   |
-| `/app/you`           | **You**: profile, plan and key, My Voice, theme, backup and deletion                      |
-| `/privacy`, `/terms` | Plain-language drafts. Have them reviewed before you take payments.                       |
+| Address              | What it is                                                                                                                   |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `/`                  | Home page: what it does, examples, pricing and FAQ                                                                           |
+| `/for/travel`        | One page per niche with worked examples (also food, fitness, education, finance and tech)                                    |
+| `/app/setup`         | Three questions about the creator; `?type=travel` answers the first                                                          |
+| `/app`               | **Today**: six ideas to film, and what still needs a result                                                                  |
+| `/app/create`        | **Create**: ten hooks, Roast, Compare, practice and script outline                                                           |
+| `/app/scripts`       | **Scripts**: a script in scenes, timed, with the AI or by hand; then shots, takes, teleprompter, titles, captions and slides |
+| `/app/ask`           | **Ask**: a chat that knows what the creator makes                                                                            |
+| `/app/plan`          | **Plan**: a calendar of what to film and post, Create my week, calendar and CSV files (Pro adds new ideas for free places)   |
+| `/app/library`       | **Library**: saved hooks, ideas and scripts, results and history                                                             |
+| `/app/you`           | **You**: profile, plan and key, My Voice, theme, backup and deletion                                                         |
+| `/privacy`, `/terms` | Plain-language drafts. Have them reviewed before you take payments.                                                          |
 
 With an account, the same pages open inside a workspace, together with:
 
@@ -90,8 +95,12 @@ With an account, the same pages open inside a workspace, together with:
 | `/onboarding`                                              | Five short steps, each can be skipped                                    |
 | `/dashboard`                                               | **Home**: recent work and what to do next                                |
 | `/studio/hooks`                                            | **Hook Studio**: Create, with the project you are working on             |
+| `/studio/scripts`                                          | **Script Studio**: the same editor, with projects                        |
 | `/projects`, `/projects/<id>`                              | **Projects**: one video each, with its idea, notes, hooks and final hook |
 | `/creator-profile`                                         | **Creator DNA**: audience, style, words to avoid, examples               |
+| `/deals`, `/deals/<id>`                                    | **Brand deals**: brief, deliverables, payments you note, and a media kit |
+| `/team`                                                    | **Team**: people, roles, invitations, client links                       |
+| `/join`, `/review`                                         | Where an invitation and a client link lead                               |
 | `/settings`                                                | Profile, password, defaults, theme, history, import and export           |
 
 Older links such as `/app?mode=roast`, `/app?lang=Hinglish` and `/app?h=…` still
@@ -106,8 +115,8 @@ don't need to run JavaScript. To add a niche page, add an entry to
 
 Every AI request passes through `src/server/limits.ts` before it reaches Gemini:
 
-- **Per visitor, per day (UTC):** on the free plan 3 cuts, 5 rewrites, 2 script
-  outlines, 3 sets of ideas and 15 questions. With a Pro key 100, 200, 100, 40
+- **Per visitor, per day (UTC):** on the free plan 3 cuts, 5 rewrites, 2 scripts
+  or outlines, 3 sets of ideas and 15 questions. With a Pro key 100, 200, 100, 40
   and 200, plus 10 weekly plans and 10 voice updates. The numbers live in
   `src/types/plans.ts` and the home page reads them from there.
 - **Who a visitor is:** a random id in the `hl_id` cookie, so people behind one
@@ -141,8 +150,16 @@ The Pro waitlist uses the same database but stays closed until you set
 
 ## Selling Pro
 
-Pro needs no database or login, and isn't tied to an account yet. A Pro key is a
-signed string the server can verify with one secret.
+There are two ways, and they work side by side.
+
+**Subscriptions** (Razorpay) belong to an account, renew by themselves and can be cancelled
+under Settings. They need accounts and the settings under "Paid plans" in `.env.example`.
+`npm run billing:check` names what is still missing. The steps are in
+[PHASE_8_SETUP.md](docs/PHASE_8_SETUP.md). To try it without an account anywhere, run
+`npm run dev:local`.
+
+**Pro keys** need no database or login. A key is a signed string the server can verify with
+one secret.
 
 1. `npm run license -- --new-secret`, then add the printed `LICENSE_SECRET` to
    `.env.local` and to the Vercel project.
@@ -153,9 +170,6 @@ signed string the server can verify with one secret.
    They paste it on the **You** page in the app, or under **Settings** with an
    account.
 4. To cancel a key early, add its customer id to `REVOKED_LICENSE_IDS`.
-
-Sending keys by hand is fine for the first customers. Automating it later means
-a payment webhook that calls `createLicenseKey` from `src/server/license.ts`.
 
 ## Gemini or Claude
 
@@ -169,15 +183,15 @@ names Google as the provider; change `src/pages/Legal.tsx` and the FAQ in
 
 ## What stays private
 
-**Without an account,** the creator's profile, ideas, chat, plan, results, voice
-and saved hooks live in their browser. They are sent with a request when needed
+**Without an account,** the creator's profile, ideas, scripts, filming notes, chat, plan, results,
+voice and saved hooks live in their browser. They are sent with a request when needed
 and never stored on the server. The You page saves everything to a backup file,
 loads it on another device, or deletes it. The Pro key is left out of the file.
 
-**With an account,** Creator DNA, projects, saved hooks, settings and history
-(scripts and results) are stored in Supabase, where database rules let only that
-account read them. History can be switched off. Ideas, chat, plan, results and My
-Voice still stay in the browser. Work from before signing in is only copied when
+**With an account,** Creator DNA, projects, scripts, filming notes, saved ideas and hooks,
+settings and history are stored in Supabase, where database rules let only that
+account read them. History can be switched off. Unsaved suggestions, chat, plan, results
+and My Voice still stay in the browser. Work from before signing in is only copied when
 the person asks for it, and the original stays.
 
 [The architecture document](docs/ARCHITECTURE.md) explains how accounts are kept
@@ -197,9 +211,10 @@ an unreachable Redis would turn visitors away, and never calls the AI.
 ## Checks
 
 Run `npm run check` for lint, TypeScript, production build and regression tests.
-None of them call the AI model or a real Supabase project. Two browser tests walk
-through the guest app and through accounts with mocked replies;
-[the testing guide](docs/PHASE_1_TESTING.md) explains how to run them. GitHub runs
+None of them call the AI model or a real Supabase project. Four browser tests walk
+through the guest app, accounts, the way from an idea to a finished script, and
+filming it;
+[the testing guide](docs/TESTING.md) explains how to run them. GitHub runs
 all of it on every push.
 
 See [the architecture](docs/ARCHITECTURE.md) for how the parts fit together,
