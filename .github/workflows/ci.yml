@@ -47,3 +47,23 @@ jobs:
       # Starts its own site next to a stand-in for Supabase: no keys needed.
       - name: Walk through accounts, projects and settings
         run: npm run test:ui:accounts
+      - name: Walk from an idea to a finished script
+        run: npm run test:ui:studio
+      - name: Walk from a script to the last take
+        run: npm run test:ui:film
+      - name: Work through a planned day from Today and Home
+        run: npm run test:ui:planned
+      - name: Walk from a script to a published post
+        run: npm run test:ui:posts
+      - name: Plan a week, move it and take it along
+        run: npm run test:ui:plan
+      - name: Walk from a results file to the next idea
+        run: npm run test:ui:results
+      - name: Collect sources, check facts and ask about a project
+        run: npm run test:ui:ask
+      - name: Get Pro, keep it and leave it, with a stand-in for payments
+        run: npm run test:ui:billing
+      - name: Work in a team, ask for a review and show it to a client
+        run: npm run test:ui:teams
+      - name: Walk from a brand's brief to a recorded payment
+        run: npm run test:ui:deals

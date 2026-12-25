@@ -11,7 +11,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
-import { PGlite } from '@electric-sql/pglite';
+import { PGlite, types } from '@electric-sql/pglite';
 
 const migrations = fileURLToPath(
   new URL('../supabase/migrations/', import.meta.url),
@@ -63,14 +63,27 @@ const supabaseBasics = `
     $$;
 `;
 
-export const openDatabase = async () => {
-  const db = await PGlite.create();
-  await db.exec(supabaseBasics);
-  for (const file of (await readdir(migrations)).sort()) {
-    if (file.endsWith('.sql')) {
-      await db.exec(await readFile(`${migrations}${file}`, 'utf8'));
-    }
+/** Runs the files whose names `wanted` accepts, in the order of their names. */
+export const runMigrations = async (db, wanted = () => true) => {
+  const files = (await readdir(migrations))
+    .filter((file) => file.endsWith('.sql') && wanted(file))
+    .sort();
+  for (const file of files) {
+    await db.exec(await readFile(`${migrations}${file}`, 'utf8'));
   }
+  return files;
+};
+
+export const openEmptyDatabase = async () => {
+  // Days come back as "2026-12-22", the way PostgREST sends them.
+  const db = await PGlite.create({ parsers: { [types.DATE]: String } });
+  await db.exec(supabaseBasics);
+  return db;
+};
+
+export const openDatabase = async () => {
+  const db = await openEmptyDatabase();
+  await runMigrations(db);
   return db;
 };
 
@@ -86,6 +99,15 @@ export const actAs = (db, userId, work) =>
     return work(tx);
   });
 
+/** Runs as the server does with its secret key: no row level security. */
+export const actAsServer = (db, work) =>
+  db.transaction(async (tx) => {
+    await tx.exec('set local role service_role');
+    return work(tx);
+  });
+
+/** The server's key for the local database. Works nowhere else. */
+export const localSecretKey = 'sb_secret_local_test_key';
 const secret = 'local-test-secret-not-used-anywhere-else';
 const encode = (value) =>
   Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -131,8 +153,8 @@ const readFilters = (params) => {
         ? `${column} = ${bind(value)}`
         : operator === 'neq'
           ? `${column} <> ${bind(value)}`
-          : operator === 'lt'
-            ? `${column} < ${bind(value)}`
+          : operator === 'lt' || operator === 'gt'
+            ? `${column} ${operator === 'lt' ? '<' : '>'} ${bind(value)}`
             : operator === 'is' && /^(null|true|false)$/.test(value)
               ? `${column} is ${value}`
               : operator === 'in'
@@ -157,6 +179,8 @@ export const startSupabase = async ({
   port = 0,
   confirmEmail = false,
   google = true,
+  /** Called with each message that would have been emailed. */
+  onEmail = () => {},
 } = {}) => {
   const db = await openDatabase();
   const refreshTokens = new Map();
@@ -214,12 +238,14 @@ export const startSupabase = async ({
   const sendEmail = (user, type, redirectTo, challenge) => {
     const tokenHash = hash(randomUUID());
     codes.set(tokenHash, { userId: user.id, type, redirectTo, challenge });
-    state.emails.push({
+    const message = {
       to: user.email,
       type,
       tokenHash,
       link: `${url}/auth/v1/verify?token=${tokenHash}&type=${type}`,
-    });
+    };
+    state.emails.push(message);
+    onEmail(message);
   };
   const createCode = (userId, challenge) => {
     const code = randomUUID();
@@ -367,7 +393,11 @@ export const startSupabase = async ({
     const prefer = request.headers.prefer ?? '';
     const single = /pgrst\.object/.test(request.headers.accept ?? '');
     const returning = /return=representation/.test(prefer);
-    const result = await actAs(db, claims?.sub, async (tx) => {
+    const run =
+      request.headers.apikey === localSecretKey
+        ? (work) => actAsServer(db, work)
+        : (work) => actAs(db, claims?.sub, work);
+    const result = await run(async (tx) => {
       if (path.startsWith('/rpc/')) {
         const names = Object.keys(body ?? {});
         const { rows } = await tx.query(
@@ -406,7 +436,11 @@ export const startSupabase = async ({
         return { rows, total };
       }
 
-      const names = Object.keys((Array.isArray(body) ? body[0] : body) ?? {});
+      // For a list the client names the columns, and one without a value in the
+      // body becomes null, not its default. PostgREST does the same.
+      const named = params.get('columns')?.replaceAll('"', '').split(',');
+      const names =
+        named ?? Object.keys((Array.isArray(body) ? body[0] : body) ?? {});
       const list = names.map(quote).join(', ');
       const tail = returning ? ` returning ${columns}` : '';
       if (request.method === 'POST') {
@@ -607,6 +641,7 @@ export const startSupabase = async ({
   return Object.assign(state, {
     url,
     key: 'sb_publishable_local_test_key',
+    secretKey: localSecretKey,
     /** Creates a confirmed person directly, without going through sign-up. */
     addUser: async (email, password, name = '') =>
       (
