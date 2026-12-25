@@ -1,251 +1,248 @@
-import { Plus, Trash2 } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
+import {
+  ArrowLeft,
+  Download,
+  FileUp,
+  MoreHorizontal,
+  Plus,
+} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
-import { verdictLabels } from '../data/studio';
-import { useAccount } from '../hooks/useAccount';
+import type { Results } from '../hooks/useResults';
 import { useLocalStore } from '../hooks/useLocalStore';
-import { hookFrameworks, platforms, type Platform } from '../types/hooks';
+import { useCalendar } from '../hooks/useCalendar';
+import type { PostedVideo } from '../types/results';
 import { countEvent } from '../utils/appEvents';
-import { describeDay } from '../utils/dates';
+import { toDay } from '../utils/dates';
+import { downloadTextFile } from '../utils/export';
+import { newVideo } from '../utils/results';
+import { buildResultsCsv } from '../utils/resultsFile';
 import {
-  addPosted,
-  frameworkRecords,
-  profileStore,
-  removePosted,
-  resultsForPattern,
-  resultsStore,
-  updatePosted,
-  verdicts,
-  type PostedHook,
-} from '../utils/workspace';
-import { ChoiceGroup } from './ChoiceGroup';
+  resultsPath,
+  resultViews,
+  type ResultsView,
+} from '../utils/resultsPath';
+import { profileStore } from '../utils/workspace';
+import { Notice } from './Notice';
+import { ImportResults } from './results/ImportResults';
+import { KeepInAccount } from './results/KeepInAccount';
+import { VideoDialog } from './results/VideoDialog';
+import { VideoList } from './results/VideoList';
+import { WeekReview } from './results/WeekReview';
+import { WhatWorks } from './results/WhatWorks';
 import {
-  field,
-  fieldLabel,
   iconButton,
   primaryButton,
   quietButton,
   secondaryButton,
-  sectionTitle,
 } from './styles';
+import { Menu } from './ui/Menu';
+import { SkeletonRows } from './ui/Skeleton';
 
-const readable = (framework: string): string =>
-  framework.charAt(0) + framework.slice(1).toLowerCase();
+const tabs: Array<{ view: Exclude<ResultsView, 'import'>; label: string }> = [
+  { view: 'review', label: 'Your week' },
+  { view: 'insights', label: 'What works' },
+  { view: 'videos', label: 'Videos' },
+];
 
-function AddPosted({ onDone }: { onDone: () => void }) {
-  const profile = useLocalStore(profileStore);
-  const [text, setText] = useState('');
-  const [framework, setFramework] = useState('');
-  const [platform, setPlatform] = useState<Platform>(
-    profile?.platform ?? 'Instagram Reels',
-  );
-  const id = useId();
-
-  const add = (event: FormEvent): void => {
-    event.preventDefault();
-    if (!text.trim()) return;
-    addPosted({ text: text.trim(), framework, platform });
-    countEvent('hook_posted');
-    onDone();
-  };
-
-  return (
-    <form onSubmit={add} className="mt-4 max-w-2xl space-y-4">
-      <div>
-        <label htmlFor={`${id}-text`} className={fieldLabel}>
-          The first line you said
-        </label>
-        <textarea
-          id={`${id}-text`}
-          rows={2}
-          maxLength={400}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          className={`${field} resize-y py-2.5 leading-6`}
-        />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor={`${id}-platform`} className={fieldLabel}>
-            Posted on
-          </label>
-          <select
-            id={`${id}-platform`}
-            value={platform}
-            onChange={(event) => setPlatform(event.target.value as Platform)}
-            className={field}
-          >
-            {platforms.map((value) => (
-              <option key={value}>{value}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor={`${id}-style`} className={fieldLabel}>
-            Style <span className="font-normal">(if you know it)</span>
-          </label>
-          <select
-            id={`${id}-style`}
-            value={framework}
-            onChange={(event) => setFramework(event.target.value)}
-            className={field}
-          >
-            <option value="">Not sure</option>
-            {hookFrameworks.map((value) => (
-              <option key={value} value={value}>
-                {readable(value)}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div className="flex gap-3">
-        <button type="submit" disabled={!text.trim()} className={primaryButton}>
-          Add it
-        </button>
-        <button type="button" onClick={onDone} className={quietButton}>
-          Cancel
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function PostedRow({ hook }: { hook: PostedHook }) {
-  const [views, setViews] = useState(hook.views?.toString() ?? '');
-  const viewsId = useId();
-
-  return (
-    <li className="grid gap-x-8 gap-y-3 py-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
-      <div className="min-w-0">
-        <p className="break-words text-base font-medium leading-7 text-primary">
-          {hook.text}
-        </p>
-        <p className="mt-0.5 text-xs text-secondary">
-          {hook.framework ? `${readable(hook.framework)} · ` : ''}
-          {hook.platform} · posted {describeDay(hook.day)}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <ChoiceGroup
-          label={`How did "${hook.text}" do?`}
-          labelHidden
-          values={verdicts}
-          selectedValue={hook.verdict}
-          formatValue={(verdict) => verdictLabels[verdict]}
-          onChange={(verdict) =>
-            updatePosted(hook.id, {
-              verdict: verdict === hook.verdict ? undefined : verdict,
-            })
-          }
-        />
-        <label htmlFor={viewsId} className="sr-only">
-          Views for "{hook.text}"
-        </label>
-        <input
-          id={viewsId}
-          type="text"
-          inputMode="numeric"
-          placeholder="Views"
-          value={views}
-          onChange={(event) => {
-            const digits = event.target.value.replace(/\D/g, '').slice(0, 10);
-            setViews(digits);
-            updatePosted(hook.id, {
-              views: digits ? Number(digits) : undefined,
-            });
-          }}
-          className={`${field} !w-28`}
-        />
-        <button
-          type="button"
-          onClick={() => removePosted(hook.id)}
-          aria-label={`Remove "${hook.text}" from results`}
-          className={iconButton}
-        >
-          <Trash2 size={16} aria-hidden="true" />
-        </button>
-      </div>
-    </li>
-  );
+interface Editing {
+  video: PostedVideo;
+  isNew: boolean;
+  sourceId?: string;
 }
 
 /** What was posted and how it did: the only real evidence of what works. */
-export function ResultsPanel() {
-  const { status } = useAccount();
-  const posted = useLocalStore(resultsStore);
-  const [adding, setAdding] = useState(false);
+export function ResultsPanel({ results }: { results: Results }) {
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const profile = useLocalStore(profileStore);
+  const { entries } = useCalendar();
+  const today = toDay();
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const { videos, loading, error, retry } = results;
 
-  const records = frameworkRecords(posted);
-  const judged = posted.filter((item) => item.verdict && item.framework).length;
-  const isPro = status?.plan === 'pro';
+  const asked = params.get('view');
+  const view = resultViews.find((item) => item === asked) ?? 'review';
+  const platform = profile?.platform ?? 'Instagram Reels';
+  const startNew = useCallback(
+    (sourceId?: string): void =>
+      setEditing({
+        video: newVideo({ title: '', platform }),
+        isNew: true,
+        sourceId,
+      }),
+    [platform],
+  );
+
+  // A link from a planned video or a project opens the form, once.
+  const from = params.get('from');
+  useEffect(() => {
+    if (!from || loading) return;
+    startNew(from);
+    setParams(
+      (current) => {
+        current.delete('from');
+        return current;
+      },
+      { replace: true },
+    );
+  }, [from, loading, startNew, setParams]);
+
+  const addButton = (
+    <button type="button" onClick={() => startNew()} className={primaryButton}>
+      <Plus size={16} aria-hidden="true" />
+      Add a video
+    </button>
+  );
+  const waitingInPlan = entries.filter(
+    ({ status }) => status === 'posted',
+  ).length;
+
+  const body = loading ? (
+    error ? (
+      <Notice
+        action={
+          <button type="button" onClick={retry} className={quietButton}>
+            Try again
+          </button>
+        }
+      >
+        {error}
+      </Notice>
+    ) : (
+      <SkeletonRows label="Loading your results" />
+    )
+  ) : view === 'import' ? (
+    <>
+      <Link
+        to={resultsPath('review')}
+        className={`${quietButton} -ml-2 mb-3 -mt-2`}
+      >
+        <ArrowLeft size={16} aria-hidden="true" />
+        Back to results
+      </Link>
+      <ImportResults results={results} today={today} />
+    </>
+  ) : videos.length === 0 ? (
+    <div className="max-w-xl py-4">
+      <h2 className="font-display text-lg font-semibold text-primary">
+        Add what you posted, and see what works for you
+      </h2>
+      <p className="mt-1.5 text-sm leading-6 text-secondary">
+        Your own numbers say more than any general advice. Once a few videos are
+        here, this page shows which ones did better than your usual, which kind
+        of opening they had, and what to do next.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-3">
+        {addButton}
+        <Link to={resultsPath('import')} className={secondaryButton}>
+          <FileUp size={16} aria-hidden="true" />
+          Import a file
+        </Link>
+      </div>
+      <p className="mt-4 text-sm leading-6 text-secondary">
+        {waitingInPlan > 0
+          ? `${waitingInPlan === 1 ? 'A video' : `${waitingInPlan} videos`} in your plan ${waitingInPlan === 1 ? 'is' : 'are'} marked as posted. Press “Add a video” and take it from your work.`
+          : 'On any hook you can also open the three dots and choose “I posted this”.'}
+      </p>
+    </div>
+  ) : (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <nav aria-label="Results" className="flex flex-wrap gap-2">
+          {tabs.map(({ view: id, label }) => (
+            <Link
+              key={id}
+              to={resultsPath(id)}
+              aria-current={view === id ? 'page' : undefined}
+              className={`inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber ${
+                view === id
+                  ? 'border-amber bg-amber/15 font-semibold text-amber'
+                  : 'border-white/15 text-secondary hover:border-cyan/50 hover:text-cyan'
+              }`}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+        <div className="flex gap-2">
+          {addButton}
+          <Menu
+            label="More for results"
+            buttonClassName={iconButton}
+            items={[
+              {
+                label: 'Import a file',
+                Icon: FileUp,
+                to: resultsPath('import'),
+              },
+              {
+                label: 'Download as a table (CSV)',
+                Icon: Download,
+                onSelect: () =>
+                  downloadTextFile(
+                    `hooklab-results-${today}.csv`,
+                    buildResultsCsv(videos),
+                    'text/csv',
+                  ),
+              },
+            ]}
+          >
+            <MoreHorizontal size={18} aria-hidden="true" />
+          </Menu>
+        </div>
+      </div>
+      <div className="mt-7">
+        {view === 'review' ? (
+          <WeekReview
+            videos={videos}
+            today={today}
+            onAdd={(entry) => startNew(`entry:${entry.id}`)}
+          />
+        ) : view === 'insights' ? (
+          <WhatWorks videos={videos} today={today} />
+        ) : (
+          <VideoList
+            results={results}
+            today={today}
+            onChange={(video) => setEditing({ video, isNew: false })}
+          />
+        )}
+      </div>
+    </>
+  );
 
   return (
     <div>
-      <p className="max-w-[65ch] text-sm leading-6 text-secondary">
-        Mark hooks as posted, then say how they did.{' '}
-        {isPro
-          ? 'New hooks and ideas learn from the ones that worked.'
-          : 'You see which styles work for you. With Pro, new hooks also learn from the ones that worked.'}
-      </p>
-
-      {adding ? (
-        <AddPosted onDone={() => setAdding(false)} />
-      ) : (
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className={`${secondaryButton} mt-4`}
-        >
-          <Plus size={16} aria-hidden="true" />
-          Add a hook you posted
-        </button>
-      )}
-
-      {records.length > 0 ? (
-        <section className="mt-8 max-w-lg" aria-labelledby="works-for-you">
-          <h2 id="works-for-you" className={sectionTitle}>
-            What works for you
-          </h2>
-          <dl className="mt-3 divide-y divide-white/10 border-y border-white/10">
-            {records.map((record) => (
-              <div
-                key={record.framework}
-                className="flex items-baseline justify-between gap-4 py-2.5 text-sm"
-              >
-                <dt className="text-primary">{readable(record.framework)}</dt>
-                <dd className="tabular-nums text-secondary">
-                  worked {record.worked} of {record.total}{' '}
-                  {record.total === 1 ? 'time' : 'times'}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ) : judged > 0 && judged < resultsForPattern ? (
-        <p className="mt-6 text-sm text-secondary">
-          {resultsForPattern - judged} more with a result, and you'll see which
-          styles work for you.
-        </p>
+      {loading || videos.length === 0 ? null : <KeepInAccount />}
+      {body}
+      {editing ? (
+        <VideoDialog
+          key={editing.video.id}
+          {...editing}
+          videos={videos}
+          today={today}
+          onSave={async (video, change) => {
+            if (!editing.isNew) {
+              return results.applyWithUndo(
+                { edit: [{ id: video.id, fields: change }] },
+                'Changed.',
+              );
+            }
+            const done = await results.applyWithUndo(
+              { put: [video] },
+              `"${video.title}" was added.`,
+            );
+            if (done) {
+              countEvent('hook_posted');
+              // Open, so its numbers can go in at once.
+              void navigate(resultsPath('videos', { video: video.id }));
+            }
+            return done;
+          }}
+          onClose={() => setEditing(null)}
+        />
       ) : null}
-
-      {posted.length > 0 ? (
-        <section className="mt-8" aria-labelledby="posted-hooks">
-          <h2 id="posted-hooks" className={sectionTitle}>
-            Posted hooks
-          </h2>
-          <ul className="mt-3 divide-y divide-white/10 border-y border-white/10">
-            {posted.map((hook) => (
-              <PostedRow key={hook.id} hook={hook} />
-            ))}
-          </ul>
-        </section>
-      ) : (
-        <p className="mt-8 max-w-[60ch] text-sm leading-6 text-secondary">
-          Nothing posted yet. On any hook, open the three dots and tap “I posted
-          this”, or add one you posted before.
-        </p>
-      )}
     </div>
   );
 }
