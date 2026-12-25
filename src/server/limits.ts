@@ -24,10 +24,14 @@ interface Claim {
   global: string;
   /** Counts everyone on one connection; only set for free visitors. */
   shared?: string;
+  /** The browser of someone who is signed in; always the last key. */
+  browser?: string;
   burstLimit: number;
   limit: number;
   budget: number;
   sharedLimit?: number;
+  /** 0 counts the use without holding it against anyone. */
+  browserLimit?: number;
 }
 
 /** Check and reserve in a single operation, including under concurrent load. */
@@ -79,10 +83,18 @@ export const createMemoryStore = (
       limit,
       budget,
       sharedLimit = 0,
+      browser,
+      browserLimit = 0,
     }) => {
       if (incr(burst, burstTtl) > burstLimit)
         return Promise.resolve('slow_down');
       if ((live(daily)?.count ?? 0) >= limit)
+        return Promise.resolve('daily_limit');
+      if (
+        browser &&
+        browserLimit > 0 &&
+        (live(browser)?.count ?? 0) >= browserLimit
+      )
         return Promise.resolve('daily_limit');
       if (shared && (live(shared)?.count ?? 0) >= sharedLimit)
         return Promise.resolve('shared_network');
@@ -92,7 +104,11 @@ export const createMemoryStore = (
         incr(global, twoDaysSeconds);
       }
       if (shared) incr(shared, twoDaysSeconds);
-      return Promise.resolve(incr(daily, twoDaysSeconds));
+      const used = incr(daily, twoDaysSeconds);
+      const usedHere = browser ? incr(browser, twoDaysSeconds) : 0;
+      return Promise.resolve(
+        browserLimit > 0 ? Math.max(used, usedHere) : used,
+      );
     },
     claimRetry: (global, budget) => {
       if ((live(global)?.count ?? 0) >= budget) return Promise.resolve(false);
@@ -170,7 +186,13 @@ const claimScript = `${incrementScript}
 if increment(KEYS[1], ARGV[4]) > tonumber(ARGV[1]) then return 'slow_down' end
 local daily = tonumber(redis.call('GET', KEYS[2]) or '0')
 if daily >= tonumber(ARGV[2]) then return 'daily_limit' end
-if KEYS[4] and tonumber(redis.call('GET', KEYS[4]) or '0') >= tonumber(ARGV[6]) then
+local shared = tonumber(ARGV[6]) > 0 and KEYS[4]
+local browser = ARGV[7] and KEYS[#KEYS]
+local browserLimit = tonumber(ARGV[7] or '0')
+if browserLimit > 0 and tonumber(redis.call('GET', browser) or '0') >= browserLimit then
+  return 'daily_limit'
+end
+if shared and tonumber(redis.call('GET', shared) or '0') >= tonumber(ARGV[6]) then
   return 'shared_network'
 end
 local budget = tonumber(ARGV[3])
@@ -178,8 +200,13 @@ if budget > 0 then
   if tonumber(redis.call('GET', KEYS[3]) or '0') >= budget then return 'busy' end
   increment(KEYS[3], ARGV[5])
 end
-if KEYS[4] then increment(KEYS[4], ARGV[5]) end
-return increment(KEYS[2], ARGV[5])
+if shared then increment(shared, ARGV[5]) end
+local used = increment(KEYS[2], ARGV[5])
+if browser then
+  local usedHere = increment(browser, ARGV[5])
+  if browserLimit > 0 and usedHere > used then return usedHere end
+end
+return used
 `;
 
 const retryScript = `${incrementScript}
@@ -213,11 +240,20 @@ const createUpstashStore = (config: UpstashConfig): CounterStore => {
       limit,
       budget,
       sharedLimit = 0,
+      browser,
+      browserLimit = 0,
     }) => {
       const result = await run(
         claimScript,
-        [burst, daily, global, ...(shared ? [shared] : [])],
-        [burstLimit, limit, budget, burstTtl, twoDaysSeconds, sharedLimit],
+        [
+          ...[burst, daily, global],
+          ...(shared ? [shared] : []),
+          ...(browser ? [browser] : []),
+        ],
+        [
+          ...[burstLimit, limit, budget, burstTtl, twoDaysSeconds, sharedLimit],
+          ...(browser ? [browserLimit] : []),
+        ],
       );
       if (
         result === 'daily_limit' ||
@@ -288,6 +324,8 @@ export interface Visitor {
   network?: string;
   license?: Extract<LicenseCheck, { ok: true }>;
   licenseError?: string;
+  /** Someone signed in: the hashed browser they use, which is counted as well. */
+  browser?: string;
 }
 
 const hash = (value: string): string =>
@@ -325,6 +363,25 @@ export const resolveVisitor = (
     : { ...anonymous, licenseError: licenseErrorMessages[check.reason] };
 };
 
+/**
+ * Someone signed in is counted by account, on every device together. What they
+ * use is also counted for the browser, and a free account stops at whichever is
+ * reached first. So signing in, signing out or changing accounts never starts a
+ * second allowance. A paid plan isn't held back by what others did here.
+ */
+export const asAccount = (
+  guest: Visitor,
+  userId: string,
+  plan: Plan,
+  env: Env = process.env,
+): Visitor => ({
+  plan,
+  id: `u_${hash(`${env.LICENSE_SECRET ?? 'hooklab'}:${userId}`)}`,
+  browser: guest.id,
+  ...(plan === 'free' ? { network: guest.network } : {}),
+  ...(guest.licenseError ? { licenseError: guest.licenseError } : {}),
+});
+
 const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
 
 export const nextResetAt = (now: number): number => {
@@ -336,8 +393,11 @@ export const nextResetAt = (now: number): number => {
   );
 };
 
-const dailyKey = (now: number, action: MeteredAction, visitor: Visitor) =>
-  `hl:d:${dayOf(now)}:${action}:${visitor.id}`;
+const dailyKey = (
+  now: number,
+  action: MeteredAction,
+  { id }: Pick<Visitor, 'id'>,
+) => `hl:d:${dayOf(now)}:${action}:${id}`;
 const sharedKey = (now: number, action: MeteredAction, network: string) =>
   `hl:n:${dayOf(now)}:${action}:${network}`;
 const burstKey = (now: number, visitor: Visitor) =>
@@ -421,6 +481,9 @@ export const reserve = async (
   const shared = visitor.network
     ? sharedKey(now, action, visitor.network)
     : undefined;
+  const browser = visitor.browser
+    ? dailyKey(now, action, { id: visitor.browser })
+    : undefined;
   const used = await store.claim({
     burst: burstKey(now, visitor),
     daily,
@@ -429,6 +492,9 @@ export const reserve = async (
     limit,
     budget,
     ...(shared ? { shared, sharedLimit: limit * sharedNetworkFactor } : {}),
+    ...(browser
+      ? { browser, browserLimit: visitor.plan === 'free' ? limit : 0 }
+      : {}),
   });
   if (typeof used !== 'number') {
     return {
@@ -461,6 +527,7 @@ export const reserve = async (
       await store.refund([
         daily,
         ...(shared ? [shared] : []),
+        ...(browser ? [browser] : []),
         ...(budget > 0 && !attempted ? [global] : []),
       ]);
     },
@@ -473,14 +540,22 @@ export const readUsage = async (
 ): Promise<{ usage: Record<MeteredAction, ActionUsage>; resetAt: number }> => {
   const now = options.now ?? Date.now();
   const store = options.store ?? getDefaultStore(options.env ?? process.env);
+  const { browser, plan } = visitor;
+  // As in reserve(): a free account has used what this browser has used.
+  const ids = [visitor.id, ...(browser && plan === 'free' ? [browser] : [])];
   const counts = await store.get(
-    meteredActions.map((action) => dailyKey(now, action, visitor)),
+    ids.flatMap((id) =>
+      meteredActions.map((action) => dailyKey(now, action, { id })),
+    ),
   );
 
   const usage = {} as Record<MeteredAction, ActionUsage>;
   meteredActions.forEach((action, index) => {
     const limit = planLimits[visitor.plan][action];
-    usage[action] = { used: Math.min(counts[index] ?? 0, limit), limit };
+    const used = Math.max(
+      ...ids.map((_, row) => counts[row * meteredActions.length + index] ?? 0),
+    );
+    usage[action] = { used: Math.min(used, limit), limit };
   });
 
   return { usage, resetAt: nextResetAt(now) };

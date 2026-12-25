@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { studioActions, type StudioAction } from '../types/studio.js';
+import {
+  studioActions,
+  studioAllowance,
+  type StudioAction,
+} from '../types/studio.js';
 import { isRecord } from './creatorContext.js';
 import {
   createGenerateHooksResponse,
@@ -50,8 +54,12 @@ export const handleMeteredRequest = async (
       sendJson(response, 400, { error: 'Unknown studio action.' });
       return;
     }
-    await withQuota(action, request, response, (reserveAttempt, { plan }) =>
-      createStudioResponse(action, { ...config, reserveAttempt, body, plan }),
+    await withQuota(
+      studioAllowance[action],
+      request,
+      response,
+      (reserveAttempt, { plan }) =>
+        createStudioResponse(action, { ...config, reserveAttempt, body, plan }),
     );
     return;
   }

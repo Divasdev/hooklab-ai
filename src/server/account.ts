@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { AccountStatus } from '../types/plans.js';
+import { getBillingConfig } from './billing/config.js';
 import { isRecord } from './creatorContext.js';
 import { isAppEvent, recordEvent } from './events.js';
 import {
@@ -9,6 +10,7 @@ import {
   rememberBrowser,
   sendJson,
 } from './http.js';
+import { identify } from './identity.js';
 import {
   getUpstashConfig,
   isWaitlistOpen,
@@ -21,7 +23,8 @@ import {
 const waitlistAttemptsPerDay = 5;
 
 /**
- * GET returns the visitor's plan and what is left of today's allowance.
+ * GET returns the visitor's plan and what is left of today's allowance. With a
+ * sign-in that isn't valid any more it answers as for a guest.
  * POST `{ action: "waitlist", email }` stores an email for Pro updates.
  * POST `{ action: "event", event }` adds one to an anonymous daily count.
  * None of them calls the AI model.
@@ -35,12 +38,21 @@ export const handleAccountRequest = async (
   rememberBrowser(request, response);
 
   if (request.method === 'GET') {
-    const counters = await readUsage(visitor).catch(() => null);
+    const identity = await identify(visitor, request);
+    const source = identity?.entitlement.source;
+    const counters = await readUsage(identity?.visitor ?? visitor).catch(
+      () => null,
+    );
     if (!counters) return quotaUnavailable(response);
     const status: AccountStatus = {
-      plan: visitor.plan,
+      plan: identity?.visitor.plan ?? visitor.plan,
       ...counters,
       waitlistOpen: isWaitlistOpen(),
+      billingOpen: getBillingConfig().open,
+      ...(source === 'key' || source === 'subscription'
+        ? { proSource: source }
+        : {}),
+      ...(identity?.unsure ? { planUnsure: true } : {}),
       ...(visitor.license
         ? { licenseExpiresAt: visitor.license.expiresAt }
         : {}),

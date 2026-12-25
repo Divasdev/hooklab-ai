@@ -7,6 +7,7 @@ import {
   defaultGeminiModel,
   quotaUnavailableMessage,
 } from './hookGeneration.js';
+import { identify } from './identity.js';
 import { reserve, resolveVisitor, type Visitor } from './limits.js';
 
 type Env = Record<string, string | undefined>;
@@ -173,6 +174,12 @@ export const quotaUnavailable = (response: ServerResponse): void => {
   });
 };
 
+export const sessionEnded = (response: ServerResponse): void =>
+  sendJson(response, 401, {
+    error: 'Your session ended. Sign in again to continue.',
+    code: 'session',
+  });
+
 /** Settle the reservation before ending the HTTP response. A serverless
  * instance may be frozen as soon as the last byte is sent. */
 export const withQuota = async (
@@ -184,12 +191,17 @@ export const withQuota = async (
     visitor: Visitor,
   ) => Promise<{ status: number; payload: unknown; streamed?: boolean }>,
 ): Promise<void> => {
-  const visitor = getVisitor(request);
+  const identity = await identify(getVisitor(request), request);
   rememberBrowser(request, response);
+  if (!identity) return sessionEnded(response);
+  const { visitor } = identity;
   const reservation = await reserve(action, visitor).catch(() => null);
   if (!reservation) return quotaUnavailable(response);
 
   if (!reservation.ok) {
+    // Someone may have paid for more than we can see right now.
+    const isAboutPlan = ['pro_only', 'daily_limit'].includes(reservation.code);
+    if (identity.unsure && isAboutPlan) return quotaUnavailable(response);
     sendJson(response, reservation.code === 'pro_only' ? 403 : 429, {
       error: reservation.message,
       code: reservation.code,
