@@ -1,5 +1,5 @@
 import { Plus, X } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 
 import { productionLimits, type ListItem } from '../../types/production';
 import { field, plainIconButton, secondaryButton } from '../styles';
@@ -27,9 +27,14 @@ export function ItemList({
 }) {
   const [text, setText] = useState('');
   const id = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const add = (event: FormEvent): void => {
     event.preventDefault();
-    if (!text.trim()) return;
+    if (!text.trim()) {
+      // Pressed first and typed after is just as good.
+      inputRef.current?.focus();
+      return;
+    }
     onAdd(text);
     setText('');
   };
@@ -71,6 +76,7 @@ export function ItemList({
             {addLabel}
           </label>
           <input
+            ref={inputRef}
             id={id}
             type="text"
             value={text}
