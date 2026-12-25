@@ -1,5 +1,6 @@
 import type { PostgrestError } from '@supabase/supabase-js';
 
+import { getTeamId } from '../lib/accountScope';
 import { getSupabase, type Cloud } from '../lib/supabase';
 
 export type CloudProblem =
@@ -23,11 +24,20 @@ const messages: Record<CloudProblem, string> = {
   other: 'Something went wrong with your account. Try again.',
 };
 
+/** In a team the reason can also be one's role, which others can change. */
+const teamMessages: Partial<Record<CloudProblem, string>> = {
+  refused: "Your role in this team doesn't allow that.",
+  missing:
+    "That isn't there any more, or your role in this team doesn't allow it.",
+};
+const messageFor = (problem: CloudProblem): string =>
+  (getTeamId() ? teamMessages[problem] : undefined) ?? messages[problem];
+
 /** A failed read or write of account data, with a message for the creator. */
 export class CloudError extends Error {
   constructor(
     readonly problem: CloudProblem,
-    message: string = messages[problem],
+    message: string = messageFor(problem),
   ) {
     super(message);
     this.name = 'CloudError';
@@ -81,3 +91,9 @@ export const askCloud = async <T>(
 
 export const cloudMessage = (error: unknown): string =>
   error instanceof CloudError ? error.message : messages.other;
+
+/** For pages behind a link, whose readers may have no account at all. */
+export const linkMessage = (error: unknown): string =>
+  error instanceof CloudError && error.problem === 'offline'
+    ? "Couldn't reach HookLab. Check your connection and try again."
+    : 'Something went wrong. Try again.';

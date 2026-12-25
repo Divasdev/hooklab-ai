@@ -6,7 +6,13 @@ import {
   type UsageSnapshot,
 } from '../types/plans';
 import { getAccountId } from '../lib/accountScope';
-import { applyUsage, formatResetIn, getLicenseKey } from '../utils/account';
+import { sessionHeader } from '../lib/sessionHeader';
+import {
+  applyUsage,
+  formatResetIn,
+  getAccountState,
+  getLicenseKey,
+} from '../utils/account';
 
 export class HookLabApiError extends Error {
   constructor(
@@ -23,7 +29,7 @@ export class HookLabApiError extends Error {
 const actionNouns: Record<MeteredAction, string> = {
   generate: 'cuts',
   rewrite: 'rewrites',
-  expand: 'outlines',
+  expand: 'scripts and outlines',
   ideas: 'idea sets',
   ask: 'questions',
   voice: 'voice updates',
@@ -86,6 +92,7 @@ export const postJson = async (
       headers: {
         'Content-Type': 'application/json',
         ...(licenseKey ? { 'X-HookLab-License': licenseKey } : {}),
+        ...(await sessionHeader()),
         ...headers,
       },
       body: JSON.stringify(body),
@@ -106,9 +113,19 @@ export const throwApiError = (status: number, payload: unknown): never => {
     );
   }
 
-  if (isRecord(payload) && payload.code === 'pro_only') {
+  if (status === 401) {
     throw new HookLabApiError(
-      `This is a Pro feature. Add your Pro key ${getAccountId() ? 'in Settings' : 'on the You page'} to use it.`,
+      'Your session ended. Sign in again to continue.',
+      status,
+    );
+  }
+
+  if (isRecord(payload) && payload.code === 'pro_only') {
+    const add = getAccountState().status?.billingOpen
+      ? 'Get Pro or add your Pro key'
+      : 'Add your Pro key';
+    throw new HookLabApiError(
+      `This is a Pro feature. ${add} ${getAccountId() ? 'in Settings' : 'on the You page'} to use it.`,
       status,
       'pro_only',
     );
