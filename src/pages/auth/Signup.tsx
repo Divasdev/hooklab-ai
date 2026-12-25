@@ -80,7 +80,7 @@ export function Signup() {
   return (
     <AuthLayout
       title="Create your account"
-      intro="Keep projects, saved hooks and your creator profile together, on every device you sign in on. Free."
+      intro="Keep projects, scripts, saved hooks and your creator profile together, on every device you sign in on. Free."
     >
       <form noValidate onSubmit={submit} className="space-y-5">
         <Field label="Your name">

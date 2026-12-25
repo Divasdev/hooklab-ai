@@ -18,6 +18,7 @@ import {
   roastSample,
 } from '../data/landingDemo';
 import { proPoints } from '../data/plans';
+import { useAccount } from '../hooks/useAccount';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { getAccountId } from '../lib/accountScope';
 import { languages } from '../types/hooks';
@@ -92,15 +93,21 @@ const included = [
       'Mark what you posted and how it did, and see which kinds of openings work for you.',
   },
   {
-    term: 'My Voice and weekly plan',
+    term: 'A plan for the week',
     detail:
-      'With Pro, it learns to write the way you talk and lays out your week, ready for your calendar.',
+      'Say how often you post and how long you can film. It suggests a week from your scripts and ideas, and you add the videos you want.',
+  },
+  {
+    term: 'My Voice',
+    detail:
+      'With Pro, it learns to write the way you talk, and fills the free places in your week with new ideas.',
   },
 ];
 
 export default function Landing() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { status } = useAccount();
   const [idea, setIdea] = useState('');
   const [ideaError, setIdeaError] = useState<string | null>(null);
 
@@ -502,7 +509,8 @@ export default function Landing() {
                 <div className="flex items-baseline justify-between gap-4">
                   <h3 className="font-display text-2xl font-semibold">Pro</h3>
                   <p className="text-sm text-secondary">
-                    {site.proPrice || 'Coming soon'}
+                    {site.proPrice ||
+                      (status?.billingOpen ? '' : 'Coming soon')}
                   </p>
                 </div>
                 <ul className="mb-8 mt-6 space-y-3 text-base leading-7 text-secondary">

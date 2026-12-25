@@ -1,443 +1,650 @@
 import {
   CalendarPlus,
-  ChevronDown,
-  LoaderCircle,
-  PencilLine,
-  Scissors,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Globe,
+  ListFilter,
+  Plus,
+  Sparkles,
   Table,
 } from 'lucide-react';
-import { useId, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 
+import { EntryDialog } from '../components/calendar/EntryDialog';
+import { ListView } from '../components/calendar/ListView';
+import { MonthView } from '../components/calendar/MonthView';
+import { OldWeekBanner } from '../components/calendar/OldWeekBanner';
+import { useEntryActions } from '../components/calendar/useEntryActions';
+import { useFollowFocus } from '../components/calendar/useFollowFocus';
+import { WeekPlanner } from '../components/calendar/WeekPlanner';
+import { WeekView } from '../components/calendar/WeekView';
+import { ZoneDialog } from '../components/calendar/ZoneDialog';
 import { ChoiceGroup } from '../components/ChoiceGroup';
 import { Notice } from '../components/Notice';
-import { NumberWarning } from '../components/NumberWarning';
 import { PageHeader } from '../components/PageHeader';
-import { ProfileLine } from '../components/ProfileLine';
-import { ProOffer } from '../components/ProOffer';
-import { Reveal } from '../components/Reveal';
 import {
-  accentButton,
-  field,
-  fieldLabel,
+  plainIconButton,
   primaryButton,
   quietButton,
   secondaryButton,
-  sectionTitle,
   textLink,
 } from '../components/styles';
-import {
-  effortLabels,
-  exampleWeek,
-  purposeLabels,
-  statusLabels,
-} from '../data/studio';
-import { useAccount } from '../hooks/useAccount';
+import { Menu } from '../components/ui/Menu';
+import { SelectField } from '../components/ui/SelectField';
+import { SkeletonRows } from '../components/ui/Skeleton';
+import { entryStatusLabels } from '../data/studio';
+import { useAccountId, usePreferences } from '../hooks/useAccountData';
+import { useCalendar, useCalendarZone, useToday } from '../hooks/useCalendar';
 import { useLocalStore } from '../hooks/useLocalStore';
-import { errorMessage } from '../services/api';
-import { planWeek } from '../services/studioApi';
-import type { CreatorProfile } from '../types/creator';
-import { studioLimits } from '../types/studio';
-import { formatResetIn, remaining } from '../utils/account';
-import { countEvent } from '../utils/appEvents';
-import { buildWeekCsv, buildWeekIcs } from '../utils/calendar';
-import { formatDay, isDay, toDay } from '../utils/dates';
+import { useProjects } from '../hooks/useProjects';
+import {
+  calendarViews,
+  entryStatuses,
+  type CalendarView,
+  type EntryStatus,
+  type PlanEntry,
+} from '../types/calendar';
+import { buildCalendarCsv, buildCalendarIcs } from '../utils/calendar';
+import { addDays, formatDay, fromDay, isDay } from '../utils/dates';
 import { downloadTextFile } from '../utils/export';
 import type { OpenCreate } from '../utils/handoff';
 import {
-  ideaToScript,
-  scheduleWeek,
-  titlesToAvoid,
-  updateScheduled,
-  videoStatuses,
-  weekStore,
-  type ScheduledVideo,
-  type WeekPlan,
-} from '../utils/workspace';
+  newEntry,
+  placeEntries,
+  placeOf,
+  type PlacedEntry,
+} from '../utils/planEntries';
+import type { OpenScript } from '../utils/scripts';
+import { addMonths, isSameZone, weekOf, zoneName } from '../utils/timeZone';
+import { showToast } from '../utils/toast';
+import { weekDraftStore } from '../utils/weekBuilder';
+
+const viewLabels: Record<CalendarView, string> = {
+  list: 'List',
+  week: 'Week',
+  month: 'Month',
+};
+
+interface Place {
+  view: CalendarView;
+  /** Null follows today, also past midnight. */
+  day: string | null;
+  /** The planned video whose details are open. */
+  entry: string | null;
+  isPlanning: boolean;
+}
+
+const readPlace = (search: string): Place => {
+  const params = new URLSearchParams(search);
+  const day = params.get('day');
+  return {
+    view: calendarViews.find((view) => view === params.get('view')) ?? 'week',
+    day: isDay(day) ? day : null,
+    entry: params.get('entry'),
+    isPlanning: params.has('create'),
+  };
+};
+
+const addressOf = ({ view, day, entry, isPlanning }: Place): string => {
+  const params = new URLSearchParams();
+  if (view !== 'week') params.set('view', view);
+  if (day) params.set('day', day);
+  if (entry) params.set('entry', entry);
+  if (isPlanning) params.set('create', '1');
+  const search = params.toString();
+  return `/app/plan${search ? `?${search}` : ''}`;
+};
+
+/** Opened from the plan itself, so closing it is going back. */
+const fromPlan = { fromPlan: true };
+const isFromPlan = (state: unknown): boolean =>
+  (state as typeof fromPlan | null)?.fromPlan === true;
+
+/** "21 – 27 Dec 2026", "28 Dec 2026 – 3 Jan 2027" */
+const describeWeek = (days: string[]): string => {
+  const [first, last] = [days[0], days[6]];
+  const write = (day: string, options: Intl.DateTimeFormatOptions): string =>
+    fromDay(day).toLocaleDateString('en-IN', { day: 'numeric', ...options });
+  const sameYear = first.slice(0, 4) === last.slice(0, 4);
+  const sameMonth = first.slice(0, 7) === last.slice(0, 7);
+  return `${write(first, {
+    ...(sameMonth ? {} : { month: 'short' }),
+    ...(sameYear ? {} : { year: 'numeric' }),
+  })} – ${write(last, { month: 'short', year: 'numeric' })}`;
+};
 
 interface PlanProps {
-  profile: CreatorProfile;
+  active: boolean;
   onCreate: OpenCreate;
+  onScript: OpenScript;
 }
 
-const videoCounts = Array.from(
-  { length: studioLimits.maxVideos - studioLimits.minVideos + 1 },
-  (_, index) => studioLimits.minVideos + index,
-);
+/** Every planned video, as a list, a week or a month. */
+export function PlanPage({ active, onCreate, onScript }: PlanProps) {
+  const { search, state } = useLocation() as { search: string; state: unknown };
+  const navigate = useNavigate();
+  const hasAccount = useAccountId() !== '';
+  const calendar = useCalendar();
+  const calendarZone = useCalendarZone();
+  const { zone, device, chosen } = calendarZone;
+  const today = useToday(zone);
+  const { data: projects } = useProjects();
+  const draft = useLocalStore(weekDraftStore);
+  const actions = useEntryActions(calendar, zone, today, onCreate, onScript);
 
-function PlannedRow({
-  video,
-  onWrite,
-}: {
-  video: ScheduledVideo;
-  onWrite: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const done = video.status === 'posted';
-
-  return (
-    <li className="grid gap-x-6 gap-y-2 py-5 md:grid-cols-[7.5rem_minmax(0,1fr)]">
-      <div className="flex items-center gap-3 md:block">
-        <p className="text-sm font-semibold text-primary">
-          {formatDay(video.day)}
-        </p>
-        <p className="text-xs leading-5 text-secondary">
-          {purposeLabels[video.purpose]}
-        </p>
-      </div>
-      <div className="min-w-0">
-        <h3
-          className={`break-words font-display text-lg font-semibold leading-snug ${
-            done ? 'text-secondary' : 'text-primary'
-          }`}
-        >
-          {video.title}
-        </h3>
-        <p className="mt-1 break-words text-base leading-7 text-primary">
-          “{video.hook}”
-        </p>
-        <NumberWarning numbers={video.check_numbers} />
-        {video.fill_in ? (
-          <p className="mt-1.5 flex gap-2 text-sm leading-6 text-amber">
-            <PencilLine
-              size={15}
-              aria-hidden="true"
-              className="mt-1 shrink-0"
-            />
-            <span>
-              <span className="font-semibold">You add:</span> {video.fill_in}
-            </span>
-          </p>
-        ) : null}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <ChoiceGroup
-            label={`Status of "${video.title}"`}
-            labelHidden
-            values={videoStatuses}
-            selectedValue={video.status}
-            formatValue={(status) => statusLabels[status]}
-            onChange={(status) => updateScheduled(video.id, { status })}
-          />
-          <button type="button" onClick={onWrite} className={accentButton}>
-            <Scissors size={16} aria-hidden="true" />
-            Write hooks
-          </button>
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={id}
-            onClick={() => setOpen((value) => !value)}
-            className={quietButton}
-          >
-            Details
-            <ChevronDown
-              size={16}
-              aria-hidden="true"
-              className={`transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
-            />
-          </button>
-        </div>
-        <Reveal open={open} id={id}>
-          <div className="max-w-[65ch] pt-3 text-sm leading-6 text-secondary">
-            <p>{video.angle}</p>
-            <p className="mt-2">
-              {video.format} · {effortLabels[video.effort]}
-            </p>
-            <ol className="mt-2 list-decimal space-y-1 pl-5 marker:text-muted">
-              {video.shots.map((shot, index) => (
-                <li key={`${index}-${shot}`}>{shot}</li>
-              ))}
-            </ol>
-            <label className="mt-4 flex flex-wrap items-center gap-3 pb-1">
-              Move to
-              <input
-                type="date"
-                value={video.day}
-                onChange={(event) => {
-                  if (isDay(event.target.value)) {
-                    updateScheduled(video.id, { day: event.target.value });
-                  }
-                }}
-                className={`${field} !w-44`}
-              />
-            </label>
-          </div>
-        </Reveal>
-      </div>
-    </li>
+  // While hidden, the address belongs to another page.
+  const [read, setRead] = useState(search);
+  const [place, setPlace] = useState(() => readPlace(search));
+  /** Going back takes a moment, and pressed twice it would leave the plan. */
+  const [closing, setClosing] = useState(false);
+  if (active && read !== search) {
+    setRead(search);
+    setPlace(readPlace(search));
+    setClosing(false);
+  }
+  const go = useCallback(
+    (change: Partial<Place>): void =>
+      void navigate(addressOf({ ...place, entry: null, ...change }), {
+        replace: true,
+      }),
+    [navigate, place],
   );
-}
+  /** The details of a video, or the planner: "Back" closes them again. */
+  const openHere = (change: Partial<Place>): void =>
+    void navigate(addressOf({ ...place, entry: null, ...change }), {
+      state: fromPlan,
+    });
 
-function Week({ plan, onCreate, profile }: PlanProps & { plan: WeekPlan }) {
-  // A moved video belongs where its new day puts it.
-  const videos = [...plan.videos].sort((a, b) => a.day.localeCompare(b.day));
-  const posted = videos.filter(({ status }) => status === 'posted').length;
+  const [adding, setAdding] = useState<PlanEntry | null>(null);
+  const [choosingZone, setChoosingZone] = useState(false);
+  const [filtering, setFiltering] = useState(false);
+  const [status, setStatus] = useState<EntryStatus | ''>('');
+  const [projectId, setProjectId] = useState('');
+  const closeAdding = useCallback(() => setAdding(null), []);
+  const closeZone = useCallback(() => setChoosingZone(false), []);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
-  return (
-    <section aria-labelledby="week-title">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <h2 id="week-title" className={sectionTitle}>
-            {plan.theme || 'Your week'}
-          </h2>
-          <p className="mt-1 text-sm text-secondary">
-            Week from {formatDay(plan.startDay)}. {posted} of {videos.length}{' '}
-            posted.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              downloadTextFile(
-                `hooklab-week-${plan.startDay}.ics`,
-                buildWeekIcs(plan),
-                'text/calendar;charset=utf-8',
-              )
-            }
-            className={secondaryButton}
-          >
-            <CalendarPlus size={16} aria-hidden="true" />
-            Add to calendar
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              downloadTextFile(
-                `hooklab-week-${plan.startDay}.csv`,
-                buildWeekCsv(plan),
-                'text/csv;charset=utf-8',
-              )
-            }
-            className={secondaryButton}
-          >
-            <Table size={16} aria-hidden="true" />
-            Spreadsheet
-          </button>
-        </div>
-      </div>
-      <ul className="mt-4 divide-y divide-white/10 border-y border-white/10">
-        {videos.map((video) => (
-          <PlannedRow
-            key={video.id}
-            video={video}
-            onWrite={() =>
-              onCreate({
-                kind: 'write',
-                script: ideaToScript(video),
-                fillIn: video.fill_in,
-                platform: profile.platform,
-                language: profile.language,
-              })
-            }
-          />
-        ))}
-      </ul>
-    </section>
+  const { entries } = calendar;
+  const all = useMemo(() => placeEntries(entries, zone), [entries, zone]);
+  const visible = useMemo(
+    () =>
+      all.filter(
+        (entry) =>
+          (!status || entry.status === status) &&
+          (!projectId || entry.projectId === projectId),
+      ),
+    [all, status, projectId],
   );
-}
+  const usedProjects = (projects ?? []).filter(({ id }) =>
+    all.some((entry) => entry.projectId === id),
+  );
+  const isFiltered = Boolean(status || projectId);
 
-function PlanForm({
-  replaces,
-  onPlanned,
-}: {
-  replaces: boolean;
-  onPlanned: () => void;
-}) {
-  const { status } = useAccount();
-  const [videos, setVideos] = useState(4);
-  const [theme, setTheme] = useState('');
-  const [startDay, setStartDay] = useState(() => toDay());
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const id = useId();
-  const left = remaining(status, 'plan');
+  const day = place.day ?? today;
+  const week = weekOf(day);
 
-  const make = async (event: FormEvent): Promise<void> => {
-    event.preventDefault();
-    if (loading) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await planWeek(videos, theme.trim(), titlesToAvoid());
-      weekStore.set(scheduleWeek(response.theme, response.videos, startDay));
-      countEvent('plan_made');
-      setTheme('');
-      onPlanned();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setLoading(false);
+  // Until the account's time zone is here, the hours would be another zone's.
+  const knowsZone = !usePreferences().isPending || !hasAccount;
+  const isReady = !calendar.loading && !calendar.error && knowsZone;
+  const found = all.find(({ id }) => id === place.entry);
+  // Deleted on another device while its details are open: they stay open, so
+  // nothing that was typed is lost.
+  const [held, setHeld] = useState<PlacedEntry | null>(null);
+  const kept = found ?? (held?.id === place.entry ? held : null);
+  if (kept !== held) setHeld(kept);
+
+  const closeEntry = useCallback((): void => {
+    if (closing) return;
+    setClosing(true);
+    if (isFromPlan(state)) void navigate(-1);
+    else {
+      // From a link: show the week the video is in.
+      go({ day: place.day ?? kept?.shown.day ?? null });
+    }
+  }, [closing, state, navigate, go, place.day, kept]);
+
+  useFollowFocus(pageRef, headingRef, active, visible);
+  const wasPlanning = useRef(place.isPlanning);
+  useEffect(() => {
+    if (wasPlanning.current && !place.isPlanning && active) {
+      window.scrollTo(0, 0);
+      headingRef.current?.focus({ preventScroll: true });
+    }
+    wasPlanning.current = place.isPlanning;
+  }, [active, place.isPlanning]);
+
+  if (place.isPlanning) {
+    return (
+      <WeekPlanner
+        calendar={calendar}
+        zone={zone}
+        today={today}
+        onDone={(start) => go({ isPlanning: false, view: 'week', day: start })}
+        onClose={() =>
+          isFromPlan(state) ? void navigate(-1) : go({ isPlanning: false })
+        }
+      />
+    );
+  }
+
+  const move = (by: 1 | -1): void =>
+    go({
+      day: place.view === 'month' ? addMonths(day, by) : addDays(day, by * 7),
+    });
+  const add = (on: string | null): void =>
+    setAdding(newEntry({ title: '', day: on, projectId: projectId || null }));
+
+  /** What is on screen: a list exports everything, a week that week. */
+  const shownDays =
+    place.view === 'list'
+      ? null
+      : place.view === 'week'
+        ? [week[0], week[6]]
+        : [`${day.slice(0, 7)}-01`, `${day.slice(0, 7)}-31`];
+  const isOnScreen = (entry: PlanEntry): boolean => {
+    if (!shownDays) return true;
+    const isIn = (at: string | null): boolean =>
+      at !== null && at >= shownDays[0] && at <= shownDays[1];
+    return isIn(placeOf(entry, zone).day) || isIn(entry.filmDay);
+  };
+  const exported = visible.filter(isOnScreen);
+  const fileName = `hooklab-plan-${shownDays ? shownDays[0] : today}`;
+  const period = place.view === 'list' ? '' : ` in this ${place.view}`;
+  const download = (kind: 'ics' | 'csv'): void => {
+    // A calendar file has no place for a video without a day.
+    const files = exported.filter(
+      ({ day: on, filmDay }) => kind === 'csv' || on || filmDay,
+    );
+    if (files.length === 0) {
+      showToast(
+        kind === 'ics'
+          ? `No video has a day${period}, so there is nothing to download.`
+          : `Nothing is planned${period}, so there is nothing to download.`,
+      );
+    } else if (kind === 'ics') {
+      downloadTextFile(
+        `${fileName}.ics`,
+        buildCalendarIcs(files),
+        'text/calendar;charset=utf-8',
+      );
+    } else {
+      downloadTextFile(
+        `${fileName}.csv`,
+        buildCalendarCsv(
+          files,
+          zone,
+          new Map(projects?.map(({ id, title }) => [id, title])),
+        ),
+        'text/csv;charset=utf-8',
+      );
     }
   };
 
+  const addEntry = (entry: PlanEntry): void => {
+    const fits =
+      (!status || entry.status === status) &&
+      (!projectId || entry.projectId === projectId);
+    void calendar.add(entry).then((done) => {
+      if (!done || (fits && isOnScreen(entry))) return;
+      const on = placeOf(entry, zone).day;
+      showToast(
+        on
+          ? `Planned for ${formatDay(on)}.`
+          : 'It is in your plan, no day yet.',
+        {
+          action: {
+            label: 'Show it',
+            run: () => {
+              setStatus('');
+              setProjectId('');
+              go({ view: on ? place.view : 'list', day: on });
+            },
+          },
+        },
+      );
+    });
+  };
+
+  const views = {
+    entries: visible,
+    day,
+    today,
+    actions,
+    onAdd: add,
+    onEdit: ({ id }: PlanEntry) => openHere({ entry: id }),
+  };
+
   return (
-    <form
-      onSubmit={(event) => void make(event)}
-      aria-busy={loading}
-      className="max-w-2xl space-y-5"
-    >
-      <ChoiceGroup
-        label="How many videos can you really make?"
-        values={videoCounts}
-        selectedValue={videos}
-        disabled={loading}
-        onChange={setVideos}
-      />
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_11rem]">
-        <div>
-          <label htmlFor={`${id}-theme`} className={fieldLabel}>
-            What's the week about?{' '}
-            <span className="font-normal">(optional)</span>
-          </label>
-          <input
-            id={`${id}-theme`}
-            type="text"
-            maxLength={studioLimits.focus}
-            value={theme}
-            disabled={loading}
-            placeholder="e.g. exam week, a new product, one trip"
-            onChange={(event) => setTheme(event.target.value)}
-            className={field}
-          />
+    <div ref={pageRef}>
+      <PageHeader
+        title="Plan"
+        action={
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => openHere({ isPlanning: true })}
+              className={secondaryButton}
+            >
+              <Sparkles size={16} aria-hidden="true" />
+              Create my week
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                add(place.view === 'list' ? null : day < today ? today : day)
+              }
+              className={primaryButton}
+            >
+              <Plus size={17} aria-hidden="true" />
+              Add a video
+            </button>
+          </div>
+        }
+      >
+        What you film and post, and when. HookLab doesn't post for you.
+      </PageHeader>
+
+      {draft && draft.proposals.length > 0 ? (
+        <p className="mt-4 text-sm leading-6 text-secondary">
+          {draft.isApplying
+            ? 'Adding your week was interrupted.'
+            : 'You have a suggested week that is not in your plan yet.'}{' '}
+          <button
+            type="button"
+            onClick={() => openHere({ isPlanning: true })}
+            className={`${textLink} -my-3 min-h-11`}
+          >
+            {draft.isApplying ? 'Finish it' : 'Look at it'}
+          </button>
+        </p>
+      ) : null}
+      {hasAccount ? <OldWeekBanner calendar={calendar} /> : null}
+
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="flex items-center gap-1">
+          {place.view === 'list' ? (
+            <h2
+              ref={headingRef}
+              tabIndex={-1}
+              className="font-display text-lg font-semibold text-primary outline-none"
+            >
+              All videos
+            </h2>
+          ) : (
+            <>
+              <button
+                type="button"
+                aria-label={
+                  place.view === 'week' ? 'Week before' : 'Month before'
+                }
+                onClick={() => move(-1)}
+                className={`${plainIconButton} -ml-3`}
+              >
+                <ChevronLeft size={20} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={
+                  place.view === 'week' ? 'Week after' : 'Month after'
+                }
+                onClick={() => move(1)}
+                className={plainIconButton}
+              >
+                <ChevronRight size={20} aria-hidden="true" />
+              </button>
+              <h2
+                ref={headingRef}
+                tabIndex={-1}
+                aria-live="polite"
+                className="mx-1 font-display text-lg font-semibold text-primary outline-none"
+              >
+                {place.view === 'week'
+                  ? describeWeek(week)
+                  : fromDay(day).toLocaleDateString('en-IN', {
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+              </h2>
+              {place.day &&
+              (place.view === 'week'
+                ? !week.includes(today)
+                : day !== today) ? (
+                <button
+                  type="button"
+                  onClick={() => go({ day: null })}
+                  className={quietButton}
+                >
+                  Today
+                </button>
+              ) : null}
+            </>
+          )}
         </div>
-        <div>
-          <label htmlFor={`${id}-start`} className={fieldLabel}>
-            Starts on
-          </label>
-          <input
-            id={`${id}-start`}
-            type="date"
-            required
-            value={startDay}
-            disabled={loading}
-            onChange={(event) => {
-              if (isDay(event.target.value)) setStartDay(event.target.value);
-            }}
-            className={field}
-          />
-        </div>
+        <ChoiceGroup
+          label="Show as"
+          labelHidden
+          values={calendarViews}
+          selectedValue={place.view}
+          formatValue={(view) => viewLabels[view]}
+          onChange={(view) => go({ view })}
+        />
       </div>
-      {error ? <Notice>{error}</Notice> : null}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+
+      <div className="mb-3 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
         <button
-          type="submit"
-          disabled={loading || left === 0}
-          className={primaryButton}
+          type="button"
+          aria-expanded={filtering}
+          onClick={() => setFiltering((value) => !value)}
+          className={`${quietButton} -ml-2`}
         >
-          {loading ? (
-            <LoaderCircle
-              size={16}
-              className="animate-spin"
-              aria-hidden="true"
+          <ListFilter size={16} aria-hidden="true" />
+          {isFiltered ? 'Filter (on)' : 'Filter'}
+        </button>
+        <Menu
+          label="Download"
+          align="start"
+          buttonClassName={quietButton}
+          items={[
+            {
+              label: 'Calendar file',
+              Icon: CalendarPlus,
+              onSelect: () => download('ics'),
+            },
+            {
+              label: 'Spreadsheet',
+              Icon: Table,
+              onSelect: () => download('csv'),
+            },
+          ]}
+        >
+          <Download size={16} aria-hidden="true" />
+          Download
+        </Menu>
+        <button
+          type="button"
+          onClick={() => setChoosingZone(true)}
+          className={`${quietButton} text-left`}
+        >
+          <Globe
+            size={16}
+            aria-hidden="true"
+            className="shrink-0 max-sm:hidden"
+          />
+          <span>
+            Times in {zoneName(zone)}
+            {chosen && !isSameZone(chosen, device)
+              ? `, this device is in ${zoneName(device)}`
+              : ''}
+          </span>
+        </button>
+      </div>
+      {filtering ? (
+        <div className="mb-5 grid max-w-xl items-end gap-4 sm:grid-cols-[1fr_1fr_auto]">
+          <SelectField
+            label="Status"
+            value={status}
+            options={entryStatuses}
+            formatValue={(value) => entryStatusLabels[value]}
+            emptyLabel="Any"
+            onChange={setStatus}
+          />
+          {usedProjects.length > 0 ? (
+            <SelectField
+              label="Project"
+              value={projectId}
+              options={usedProjects.map(({ id }) => id)}
+              formatValue={(id) =>
+                usedProjects.find((project) => project.id === id)?.title ?? ''
+              }
+              emptyLabel="Any"
+              onChange={setProjectId}
             />
           ) : null}
-          {loading ? 'Planning your week…' : 'Plan my week'}
-        </button>
-        <p className="text-sm text-secondary">
-          {left === 0 && status
-            ? `No plans left today. New ones come in ${formatResetIn(status.resetAt)}.`
-            : replaces
-              ? 'This replaces the week you have now.'
-              : ''}
-        </p>
-      </div>
-    </form>
-  );
-}
-
-function LockedPlan() {
-  return (
-    <div className="grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-      <div>
-        <h2 className={sectionTitle}>An example week</h2>
-        <p className="mt-1 text-sm text-secondary">
-          For a budget travel creator who can make three videos.
-        </p>
-        <ul className="mt-4 divide-y divide-white/10 border-y border-white/10">
-          {exampleWeek.map((video) => (
-            <li
-              key={video.title}
-              className="grid gap-x-6 gap-y-1 py-4 sm:grid-cols-[6.5rem_minmax(0,1fr)]"
+          {isFiltered ? (
+            <button
+              type="button"
+              onClick={() => {
+                setStatus('');
+                setProjectId('');
+              }}
+              className={quietButton}
             >
-              <p className="text-sm">
-                <span className="font-semibold text-primary">{video.day}</span>
-                <span className="ml-3 text-xs text-secondary sm:ml-0 sm:block sm:leading-5">
-                  {purposeLabels[video.purpose]}
-                </span>
-              </p>
-              <div>
-                <p className="font-medium text-primary">{video.title}</p>
-                <p className="mt-0.5 text-sm leading-6 text-secondary">
-                  “{video.hook}”
-                </p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div>
-        <h2 className={sectionTitle}>The weekly plan is part of Pro</h2>
-        <p className="mb-5 mt-2 max-w-[50ch] text-sm leading-6 text-secondary">
-          Say how many videos you can make. You get that many, each with a
-          reason to exist, a first line and a shot list, spread over the week
-          and ready for your calendar.
-        </p>
-        <ProOffer source="plan_page" />
-        <p className="mt-4 text-sm text-secondary">
-          Have a key?{' '}
-          <Link to="/app/you#plan" className={textLink}>
-            Enter it here
-          </Link>
-        </p>
-      </div>
+              Show all
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {calendar.loading || !knowsZone ? (
+        <SkeletonRows rows={5} label="Loading your plan" />
+      ) : calendar.error ? (
+        <Notice
+          action={
+            <button
+              type="button"
+              onClick={calendar.retry}
+              className={quietButton}
+            >
+              Try again
+            </button>
+          }
+        >
+          {calendar.error}
+        </Notice>
+      ) : (
+        <>
+          {place.view === 'week' ? (
+            <WeekView {...views} />
+          ) : place.view === 'month' ? (
+            <MonthView {...views} onPick={(picked) => go({ day: picked })} />
+          ) : visible.length > 0 ? (
+            <ListView {...views} />
+          ) : (
+            <p className="max-w-[60ch] py-3 text-sm leading-6 text-secondary">
+              {isFiltered
+                ? 'Nothing planned fits this filter.'
+                : 'Nothing is planned yet. Add a video, with or without a day, or let “Create my week” suggest one from your scripts and ideas.'}
+            </p>
+          )}
+          {place.view !== 'list' ? (
+            <Waiting
+              late={visible.filter(
+                (entry) =>
+                  entry.status !== 'posted' &&
+                  entry.shown.day !== null &&
+                  entry.shown.day < today &&
+                  entry.shown.day < (shownDays?.[0] ?? today),
+              )}
+              undated={visible.filter(
+                (entry) =>
+                  entry.shown.day === null && entry.status !== 'posted',
+              )}
+              onShow={() => go({ view: 'list' })}
+            />
+          ) : null}
+        </>
+      )}
+
+      {!active || !place.entry || !isReady || closing ? null : kept ? (
+        <EntryDialog
+          key={kept.id}
+          entry={kept}
+          isNew={false}
+          isGone={!found}
+          zone={zone}
+          today={today}
+          work={actions.work}
+          onClose={closeEntry}
+          onDelete={found && (() => calendar.remove(kept))}
+          onSave={(entry, change) => {
+            if (found) actions.save(entry, change);
+            else addEntry({ ...entry, ...change });
+          }}
+        />
+      ) : (
+        <MissingEntry onClose={closeEntry} />
+      )}
+      {active && adding ? (
+        <EntryDialog
+          entry={adding}
+          isNew
+          zone={zone}
+          today={today}
+          onClose={closeAdding}
+          onSave={(entry, change) => addEntry({ ...entry, ...change })}
+        />
+      ) : null}
+      {active && choosingZone ? (
+        <ZoneDialog calendarZone={calendarZone} onClose={closeZone} />
+      ) : null}
     </div>
   );
 }
 
-export function PlanPage({ profile, onCreate }: PlanProps) {
-  const { status } = useAccount();
-  const plan = useLocalStore(weekStore);
-  const [planning, setPlanning] = useState(false);
-  const isPro = status?.plan === 'pro';
-
+/** What a week or a month can't show: videos before it, and without a day. */
+function Waiting({
+  late,
+  undated,
+  onShow,
+}: {
+  late: readonly PlanEntry[];
+  undated: readonly PlanEntry[];
+  onShow: () => void;
+}) {
+  const parts = [
+    late.length > 0 ? `${late.length} late` : '',
+    undated.length > 0 ? `${undated.length} without a day` : '',
+  ].filter(Boolean);
+  if (parts.length === 0) return null;
   return (
-    <div>
-      <PageHeader
-        title="Your week"
+    <p className="mt-4 text-sm leading-6 text-secondary">
+      Also in your plan: {parts.join(' and ')}.{' '}
+      <button
+        type="button"
+        onClick={onShow}
+        className={`${textLink} -my-3 min-h-11`}
+      >
+        Show them
+      </button>
+    </p>
+  );
+}
+
+function MissingEntry({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="mt-5">
+      <Notice
         action={
-          isPro && plan && !planning ? (
-            <button
-              type="button"
-              onClick={() => setPlanning(true)}
-              className={secondaryButton}
-            >
-              Plan a new week
-            </button>
-          ) : null
+          <button type="button" onClick={onClose} className={quietButton}>
+            Close
+          </button>
         }
       >
-        <ProfileLine profile={profile} from="/app/plan" />
-      </PageHeader>
-      <div className="mt-6 space-y-9">
-        {isPro && (planning || !plan) ? (
-          <PlanForm
-            replaces={plan !== null}
-            onPlanned={() => setPlanning(false)}
-          />
-        ) : null}
-        {plan ? (
-          <Week plan={plan} profile={profile} onCreate={onCreate} />
-        ) : null}
-        {status && !isPro ? <LockedPlan /> : null}
-        {!status && !plan ? (
-          <div role="status" aria-label="Loading">
-            <div className="shimmer h-5 w-48 rounded bg-white/10" />
-            <div className="shimmer mt-4 h-20 max-w-2xl rounded bg-white/5" />
-          </div>
-        ) : null}
-      </div>
+        That video isn't in your plan any more, or it is in another account.
+      </Notice>
     </div>
   );
 }

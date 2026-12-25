@@ -10,6 +10,7 @@ import { SkeletonRows } from '../components/ui/Skeleton';
 import { statusLabels } from '../data/projects';
 import { useFinalHooks, useProjects } from '../hooks/useProjects';
 import { useLocalStore } from '../hooks/useLocalStore';
+import { useCan } from '../hooks/useTeams';
 import { cloudMessage } from '../services/cloud';
 import { platforms, type Platform } from '../types/hooks';
 import { projectStatuses, type ProjectStatus } from '../types/projects';
@@ -18,6 +19,7 @@ import { createLocalStore } from '../utils/localStore';
 const viewStore = createLocalStore(
   'hooklab_projects_view',
   (value): 'grid' | 'list' => (value === 'list' ? 'list' : 'grid'),
+  { everywhere: true },
 );
 
 type Show = ProjectStatus | 'favorites' | 'archived' | '';
@@ -30,6 +32,7 @@ export default function Projects({
   const { data, error, isPending, isFetching, refetch } = useProjects();
   const { data: finalHooks } = useFinalHooks();
   const view = useLocalStore(viewStore);
+  const canWrite = useCan()('work.write');
   const [query, setQuery] = useState('');
   const [platform, setPlatform] = useState<Platform | ''>('');
   const [show, setShow] = useState<Show>('');
@@ -51,7 +54,7 @@ export default function Projects({
   const isFiltered = Boolean(words || platform || show);
   const archived = data?.filter((project) => project.archivedAt).length ?? 0;
 
-  const newButton = (
+  const newButton = canWrite ? (
     <button
       type="button"
       onClick={() => onNewProject()}
@@ -60,7 +63,7 @@ export default function Projects({
       <Plus size={17} aria-hidden="true" />
       New project
     </button>
-  );
+  ) : null;
 
   return (
     <div>
@@ -97,7 +100,7 @@ export default function Projects({
       ) : !data ? null : data.length === 0 ? (
         <div className="max-w-md py-8">
           <h2 className="font-display text-lg font-semibold text-primary">
-            Start with one video
+            {canWrite ? 'Start with one video' : 'No projects yet'}
           </h2>
           <p className="mb-4 mt-1.5 text-sm leading-6 text-secondary">
             A project keeps the idea, the hooks you tried, the one you picked

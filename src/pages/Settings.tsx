@@ -8,6 +8,7 @@ import { PlanPanel } from '../components/PlanPanel';
 import { AccountData } from '../components/settings/AccountData';
 import { AvatarField } from '../components/settings/AvatarField';
 import { PasswordForm } from '../components/settings/PasswordForm';
+import { TeamSection } from '../components/settings/TeamSection';
 import {
   field,
   quietButton,
@@ -28,6 +29,7 @@ import {
 } from '../hooks/useAccountData';
 import { useAuth } from '../hooks/useAuth';
 import { useLocalStore } from '../hooks/useLocalStore';
+import { useTeams } from '../hooks/useTeams';
 import { cloudMessage } from '../services/cloud';
 import type { Preferences } from '../types/account';
 import { hookWindows, languages, platforms } from '../types/hooks';
@@ -39,6 +41,7 @@ const sections = [
   ['account', 'Account'],
   ['appearance', 'Appearance'],
   ['content', 'Content preferences'],
+  ['team', 'Team'],
   ['plan', 'Plan and usage'],
   ['data', 'Data and privacy'],
 ] as const;
@@ -65,12 +68,13 @@ function Section({
 }
 
 const fail = (error: Error): void =>
-  showToast(cloudMessage(error), { tone: 'problem' });
+  void showToast(cloudMessage(error), { tone: 'problem' });
 
 function AccountSection() {
   const { user, signOut } = useAuth();
   const { data: profile, error, refetch } = useProfile();
   const saveProfile = useSaveProfile();
+  const { data: teams } = useTeams();
   const [name, setName] = useState<string | null>(null);
 
   if (!profile) {
@@ -114,7 +118,14 @@ function AccountSection() {
           );
         }}
       >
-        <Field label="Display name" hint="Only you see this.">
+        <Field
+          label="Display name"
+          hint={
+            teams?.length
+              ? 'You see this, and so do the people in your teams.'
+              : 'Only you see this.'
+          }
+        >
           {(control) => (
             <div className="flex gap-2">
               <input
@@ -291,11 +302,10 @@ export default function Settings() {
         <Section id="content">
           <ContentSection />
         </Section>
+        <Section id="team">
+          <TeamSection />
+        </Section>
         <Section id="plan">
-          <p className="mb-6 max-w-[65ch] text-sm leading-6 text-secondary">
-            A Pro key works in the browser where you add it and is not part of
-            your account. Add it on each device you use.
-          </p>
           <PlanPanel />
         </Section>
         <Section id="data">

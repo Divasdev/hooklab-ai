@@ -8,12 +8,13 @@ import {
 } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 
-import { iconButton } from '../components/styles';
+import { plainIconButton } from '../components/styles';
 import { ImportBanner } from '../components/workspace/ImportBanner';
 import { NewMenu } from '../components/workspace/NewMenu';
 import { SidebarContent } from '../components/workspace/SidebarContent';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useLocalStore } from '../hooks/useLocalStore';
+import { useCan, useTeam } from '../hooks/useTeams';
 import { homePath } from '../utils/returnPath';
 import { sidebarStore } from '../utils/sidebar';
 
@@ -77,7 +78,7 @@ function Drawer({
             type="button"
             aria-label="Close menu"
             onClick={onClose}
-            className={`${iconButton} border-transparent`}
+            className={plainIconButton}
           >
             <X size={20} aria-hidden="true" />
           </button>
@@ -104,6 +105,8 @@ export default function WorkspaceLayout({
   const narrow = stored ? stored === 'narrow' : !isWide;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  const team = useTeam();
+  const canWrite = useCan()('work.write');
 
   // Going back with the phone's own gesture closes the menu too.
   useEffect(() => closeDrawer(), [pathname, closeDrawer]);
@@ -164,14 +167,28 @@ export default function WorkspaceLayout({
                 aria-haspopup="dialog"
                 aria-expanded={drawerOpen}
                 onClick={() => setDrawerOpen(true)}
-                className={`${iconButton} border-transparent text-primary`}
+                className={`${plainIconButton} text-primary`}
               >
                 <MenuIcon size={20} aria-hidden="true" />
               </button>
-              <Link to={homePath} className={`${brandLink} mr-auto px-1`}>
-                HookLab.AI
+              <Link
+                to={homePath}
+                className={`mr-auto px-1 ${
+                  // Which workspace this is has to be clear with the menu shut.
+                  team
+                    ? 'inline-flex min-h-11 min-w-0 items-center rounded-md text-sm font-semibold text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-amber'
+                    : brandLink
+                }`}
+              >
+                {team ? (
+                  <span className="truncate">{team.name}</span>
+                ) : (
+                  'HookLab.AI'
+                )}
               </Link>
-              <NewMenu compact onNewProject={onNewProject} />
+              {canWrite ? (
+                <NewMenu compact onNewProject={onNewProject} />
+              ) : null}
             </>
           )}
         </header>
@@ -181,7 +198,8 @@ export default function WorkspaceLayout({
           tabIndex={-1}
           className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-[calc(56px+env(safe-area-inset-bottom,0px))] pt-5 outline-none sm:px-6 md:pt-8 lg:px-9"
         >
-          {bare ? null : <ImportBanner />}
+          {/* What a guest made goes into their own workspace, not a team's. */}
+          {bare || team ? null : <ImportBanner />}
           {children}
         </main>
       </div>

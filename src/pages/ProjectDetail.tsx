@@ -8,15 +8,26 @@ import {
 import { useCallback, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
+import { PutOnCalendar } from '../components/calendar/PutOnCalendar';
+import { ProjectDeal } from '../components/deals/ProjectDeal';
 import { Notice } from '../components/Notice';
 import { AutosaveField } from '../components/projects/AutosaveField';
 import { EditableTitle } from '../components/projects/EditableTitle';
 import ProjectDialog from '../components/projects/ProjectDialog';
 import { ProjectHooks } from '../components/projects/ProjectHooks';
+import { ProjectIdeas } from '../components/projects/ProjectIdeas';
+import { ProjectScripts } from '../components/projects/ProjectScripts';
 import { useProjectMenu } from '../components/projects/useProjectMenu';
+import { ProjectResearch } from '../components/research/ProjectResearch';
+import { ActivityList } from '../components/team/ActivityList';
+import { Assignments } from '../components/team/Assignments';
+import { ClientLinks } from '../components/team/ClientLinks';
+import { Comments } from '../components/team/Comments';
+import { OtherWorkspace } from '../components/team/OtherWorkspace';
+import { ProjectCreator } from '../components/team/ProjectCreator';
 import {
   field,
-  iconButton,
+  plainIconButton,
   primaryButton,
   quietButton,
   secondaryButton,
@@ -25,9 +36,12 @@ import {
 import { Field } from '../components/ui/Field';
 import { Menu } from '../components/ui/Menu';
 import { Skeleton } from '../components/ui/Skeleton';
+import { projectPath } from '../config/routes';
 import { contentTypeLabels, statusLabels } from '../data/projects';
+import { useTeamId } from '../hooks/useAccountData';
 import { usePageMeta } from '../hooks/usePageMeta';
 import { useProject, useProjectActions } from '../hooks/useProjects';
+import { useCan } from '../hooks/useTeams';
 import { CloudError, cloudMessage } from '../services/cloud';
 import {
   projectLimits,
@@ -38,7 +52,9 @@ import {
 } from '../types/projects';
 import type { OpenCreate } from '../utils/handoff';
 import { describeTime, projectHandoff } from '../utils/projects';
+import { scriptFromProject, type OpenScript } from '../utils/scripts';
 import { showToast } from '../utils/toast';
+import { ProjectReader } from './ProjectReader';
 
 const backLink = (
   <Link to="/projects" className={`${quietButton} -mx-2 -mt-2 mb-1`}>
@@ -50,9 +66,11 @@ const backLink = (
 function ProjectView({
   project,
   onCreate,
+  onScript,
 }: {
   project: Project;
   onCreate: OpenCreate;
+  onScript: OpenScript;
 }) {
   const navigate = useNavigate();
   const { update } = useProjectActions();
@@ -100,6 +118,7 @@ function ProjectView({
             {project.platform} · {contentTypeLabels[project.contentType]} ·
             Updated {describeTime(project.updatedAt)}
           </p>
+          <ProjectDeal projectId={project.id} />
         </div>
         <div className="flex items-center gap-1">
           {writeHooks}
@@ -109,7 +128,7 @@ function ProjectView({
             aria-pressed={project.isFavorite}
             title="Favourite"
             onClick={toggleFavorite}
-            className={`${iconButton} ml-1 border-transparent`}
+            className={`${plainIconButton} ml-1`}
           >
             <Star
               size={18}
@@ -119,7 +138,7 @@ function ProjectView({
           </button>
           <Menu
             label="More actions"
-            buttonClassName={`${iconButton} border-transparent`}
+            buttonClassName={plainIconButton}
             items={[
               {
                 label: 'Edit details',
@@ -149,22 +168,38 @@ function ProjectView({
       ) : null}
 
       <div className="mt-8 grid gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <section aria-labelledby="project-hooks" className="min-w-0">
-          <h2 id="project-hooks" className={`${sectionTitle} mb-1`}>
-            Hooks
-          </h2>
-          <ProjectHooks
+        <div className="min-w-0 space-y-10">
+          {project.teamId ? <Assignments projectId={project.id} /> : null}
+          <ProjectScripts
             projectId={project.id}
-            empty={
-              <div className="max-w-md py-3">
-                <p className="text-sm leading-6 text-secondary">
-                  No hooks yet. Write some from the idea, then add the ones you
-                  like to this project and pick the one you'll film.
-                </p>
-              </div>
-            }
+            onNew={(hook) => onScript(scriptFromProject(project, hook))}
           />
-        </section>
+          <section aria-labelledby="project-hooks" className="min-w-0">
+            <h2 id="project-hooks" className={`${sectionTitle} mb-1`}>
+              Hooks
+            </h2>
+            <ProjectHooks
+              projectId={project.id}
+              empty={
+                <div className="max-w-md py-3">
+                  <p className="text-sm leading-6 text-secondary">
+                    No hooks yet. Write some from the idea, then add the ones
+                    you like to this project and pick the one you'll film.
+                  </p>
+                </div>
+              }
+            />
+          </section>
+          <ProjectIdeas
+            projectId={project.id}
+            onCreate={onCreate}
+            onScript={onScript}
+          />
+          <ProjectResearch project={project} />
+          {project.teamId ? (
+            <Comments target={{ projectId: project.id }} />
+          ) : null}
+        </div>
 
         <section
           aria-label="Idea, progress and notes"
@@ -188,6 +223,17 @@ function ProjectView({
               </select>
             )}
           </Field>
+          {project.teamId ? (
+            <ProjectCreator project={project} onChange={saveNow} />
+          ) : null}
+          <PutOnCalendar
+            fields={{
+              title: project.title,
+              projectId: project.id,
+              platform: project.platform,
+            }}
+            className={`${secondaryButton} w-full`}
+          />
           <AutosaveField
             label="Video idea"
             placeholder="What happens in the video, and what is it for?"
@@ -205,6 +251,17 @@ function ProjectView({
             max={projectLimits.notes}
             onSave={(notes) => save({ notes })}
           />
+          {project.teamId ? (
+            <>
+              <ClientLinks target={{ projectId: project.id }} />
+              <section aria-labelledby="project-activity">
+                <h2 id="project-activity" className={`${sectionTitle} mb-2`}>
+                  Activity
+                </h2>
+                <ActivityList projectId={project.id} />
+              </section>
+            </>
+          ) : null}
         </section>
       </div>
 
@@ -223,13 +280,25 @@ function ProjectView({
 export default function ProjectDetail({
   projectId,
   onCreate,
+  onScript,
 }: {
   projectId: string;
   onCreate: OpenCreate;
+  onScript: OpenScript;
 }) {
   const { data, error, isFetching, refetch } = useProject(projectId);
+  const teamId = useTeamId();
+  const canWrite = useCan()('work.write');
 
-  if (data) return <ProjectView project={data} onCreate={onCreate} />;
+  if (data && data.teamId !== teamId) {
+    return <OtherWorkspace teamId={data.teamId} to={projectPath(data.id)} />;
+  }
+  if (data && !canWrite) return <ProjectReader project={data} />;
+  if (data) {
+    return (
+      <ProjectView project={data} onCreate={onCreate} onScript={onScript} />
+    );
+  }
   if (!error) {
     return (
       <div role="status">

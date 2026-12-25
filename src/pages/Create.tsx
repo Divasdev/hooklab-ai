@@ -1,13 +1,22 @@
-import { Flame, PencilLine, Scissors, Wand2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Flame,
+  PencilLine,
+  Rows3,
+  Scissors,
+  Wand2,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { BackToTop } from '../components/BackToTop';
-import { CompareCard } from '../components/CompareCard';
+import { CompareCard, type ComparedLine } from '../components/CompareCard';
 import { ControlsPanel } from '../components/ControlsPanel';
 import { ExampleChips } from '../components/ExampleChips';
 import { ExportBar } from '../components/ExportBar';
 import { HookCard } from '../components/HookCard';
+import { HookShortlist } from '../components/HookShortlist';
+import { LineActions } from '../components/LineActions';
 import { ModeToggle } from '../components/ModeToggle';
 import { Notice } from '../components/Notice';
 import { PageHeader } from '../components/PageHeader';
@@ -21,16 +30,18 @@ import { ScriptInput } from '../components/ScriptInput';
 import { ScriptOutline } from '../components/ScriptOutline';
 import { SharedHookCard } from '../components/SharedHookCard';
 import { SkeletonCard } from '../components/SkeletonCard';
-import { quietButton, textLink } from '../components/styles';
+import { field, quietButton, textLink } from '../components/styles';
 import { TemplateSheet } from '../components/TemplateSheet';
 import { UsageMeter } from '../components/UsageMeter';
 import { projectPath, readId, studioPath } from '../config/routes';
 import type { ScriptTemplate } from '../data/templates';
 import { useAccount } from '../hooks/useAccount';
-import { useAccountId } from '../hooks/useAccountData';
+import { useAccountId, useTeamId } from '../hooks/useAccountData';
 import { ownRun, useHistory } from '../hooks/useHistory';
+import { useHookSet, type RewriteWish } from '../hooks/useHookSet';
 import { useLocalStore } from '../hooks/useLocalStore';
 import { useProject } from '../hooks/useProjects';
+import { useResults } from '../hooks/useResults';
 import { useSavedHooks } from '../hooks/useSavedHooks';
 import { errorMessage } from '../services/api';
 import { cloudMessage } from '../services/cloud';
@@ -38,9 +49,13 @@ import {
   expandHook,
   generateHooks,
   HookLabApiError,
-  rewriteHook,
 } from '../services/hooksApi';
-import { languages, modes } from '../types/hooks';
+import {
+  languages,
+  maxScriptLength,
+  minScriptLength,
+  modes,
+} from '../types/hooks';
 import type {
   Audience,
   CompareHooksResponse,
@@ -51,7 +66,6 @@ import type {
   Intensity,
   Mode,
   Platform,
-  RewriteDirection,
   RoastCritique,
   ScriptOutline as ScriptOutlineData,
   Tone,
@@ -65,14 +79,23 @@ import { defaultsStore } from '../utils/creatorDna';
 import { writeDraft } from '../utils/draft';
 import { openingDraft } from '../utils/openingDraft';
 import type { CreateHandoff, OpenedEntry } from '../utils/handoff';
-import { parseSharedHook, type SharedHook } from '../utils/shareLink';
 import {
-  buildCreatorContext,
-  isPosted,
-  profileStore,
-  resultsStore,
-  togglePosted,
-} from '../utils/workspace';
+  compactStore,
+  hookOrderLabels,
+  hookOrders,
+  keepLocked,
+  sortHooks,
+  type HookOrder,
+} from '../utils/hookSet';
+import {
+  seedFromOutline,
+  type OpenScript,
+  type ScriptSeed,
+} from '../utils/scripts';
+import { parseSharedHook, type SharedHook } from '../utils/shareLink';
+import { dismissToast, showToast } from '../utils/toast';
+import { findPosted } from '../utils/results';
+import { buildCreatorContext, profileStore } from '../utils/workspace';
 
 const skeletonItems = Array.from({ length: 10 }, (_, index) => index);
 // As many columns as fit without squeezing a card's row of buttons.
@@ -99,19 +122,57 @@ const readEntryParams = (search: string) => {
   };
 };
 
+/** What the results on screen were asked with, whatever is chosen now. */
+interface ResultSource {
+  request: GenerateHooksRequest;
+  projectId: string | null;
+  /** What the video is about. A roast or a comparison may not know. */
+  idea: string;
+}
+
+interface Comparison extends ResultSource {
+  result: CompareHooksResponse;
+  hookA: string;
+  hookB: string;
+  /** The cards both lines came from, when they were on the shortlist. */
+  cards?: { A: HookResult; B: HookResult };
+}
+
+/** A hook as a project keeps it. An older judgement stays behind. */
+const toProjectHook = (
+  hook: HookResult,
+  { platform, language, hookWindow }: GenerateHooksRequest,
+): NewProjectHook => ({
+  text: hook.text,
+  framework: hook.framework,
+  platform,
+  language,
+  hookWindow,
+  ...(hook.outdated
+    ? {}
+    : {
+        scores: hook.scores,
+        why: hook.why,
+        onScreenText: hook.on_screen_text,
+        visual: hook.visual,
+      }),
+});
+
 interface CreateProps {
   /** The page stays mounted while hidden, so a running cut is never lost. */
   active: boolean;
   handoff: CreateHandoff | null;
+  onScript: OpenScript;
 }
 
-export function Create({ active, handoff }: CreateProps) {
+export function Create({ active, handoff, onScript }: CreateProps) {
   const navigate = useNavigate();
   const { search } = useLocation();
   const hasAccount = useAccountId() !== '';
   const profile = useLocalStore(profileStore);
   const defaults = useLocalStore(defaultsStore);
-  const posted = useLocalStore(resultsStore);
+  const results = useResults();
+  const teamId = useTeamId();
   const [initialDraft] = useState(() => openingDraft(hasAccount, profile));
   const [entry] = useState(() => readEntryParams(search));
   /** The project the next hooks are for. The address shows it too. */
@@ -126,8 +187,6 @@ export function Create({ active, handoff }: CreateProps) {
   );
   /** The project the text on screen was written for. */
   const textProject = useRef(initialDraft.projectId);
-  /** The project the results on screen were made for, whatever is chosen now. */
-  const [resultProjectId, setResultProjectId] = useState<string | null>(null);
   const project = useProject(projectId ?? undefined);
   const [script, setScript] = useState(initialDraft.script);
   const [platform, setPlatform] = useState<Platform>(initialDraft.platform);
@@ -146,30 +205,29 @@ export function Create({ active, handoff }: CreateProps) {
   const [sharedHook, setSharedHook] = useState<SharedHook | null>(() =>
     parseSharedHook(window.location.search),
   );
-  const [hooks, setHooks] = useState<HookResult[]>([]);
+  const [surfaceError, setSurfaceError] = useState<string | null>(null);
+  const set = useHookSet(setSurfaceError);
+  const { hooks } = set;
+  const [hookSource, setHookSource] = useState<ResultSource | null>(null);
   const [roast, setRoast] = useState<RoastCritique | null>(null);
-  const [compareResult, setCompareResult] =
-    useState<CompareHooksResponse | null>(null);
-  const [roastOriginalHook, setRoastOriginalHook] = useState('');
-  const [previousHooks, setPreviousHooks] = useState<
-    Partial<Record<HookResult['framework'], HookResult>>
-  >({});
-  const [currentRequest, setCurrentRequest] =
-    useState<GenerateHooksRequest | null>(null);
+  /** Shown over the hooks, which stay underneath. */
+  const [comparison, setComparison] = useState<Comparison | null>(null);
+  const [isComparing, setIsComparing] = useState(false);
+  const [order, setOrder] = useState<HookOrder>('best');
+  const isCompact = useLocalStore(compactStore);
+  /** The last run from the form, to tell a finished draft from a new one. */
+  const [lastRun, setLastRun] = useState<GenerateHooksRequest | null>(null);
   const [successfulResultId, setSuccessfulResultId] = useState(0);
   const [inputError, setInputError] = useState<string | null>(null);
-  const [surfaceError, setSurfaceError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [rewriting, setRewriting] = useState<
-    ReadonlySet<HookResult['framework']>
-  >(new Set());
   const [expandingKeys, setExpandingKeys] = useState<Set<string>>(new Set());
   const resultVersion = useRef(0);
   const expansionRequests = useRef(new Set<string>());
   const [expandErrors, setExpandErrors] = useState<Record<string, string>>({});
-  const [scriptOutline, setScriptOutline] = useState<ScriptOutlineData | null>(
-    null,
-  );
+  const [scriptOutline, setScriptOutline] = useState<{
+    outline: ScriptOutlineData;
+    source: ResultSource;
+  } | null>(null);
   const [isOutlineOpen, setIsOutlineOpen] = useState(false);
   const closeOutline = useCallback(() => setIsOutlineOpen(false), []);
   const [isTemplateSheetOpen, setIsTemplateSheetOpen] = useState(false);
@@ -192,38 +250,43 @@ export function Create({ active, handoff }: CreateProps) {
   const cutsLeft = remaining(account.status, 'generate');
   const autoRunStarted = useRef(false);
 
-  const resultPlatform = currentRequest?.platform ?? platform;
-  const resultHookA = currentRequest?.script ?? script;
-  const resultHookB = currentRequest?.hookB ?? hookB;
-  const winnerHook = compareResult?.winner === 'B' ? resultHookB : resultHookA;
+  const shown: ResultSource | null = comparison ?? hookSource;
+  const shownProject = useProject(shown?.projectId ?? undefined).data;
+  const outlineProject = useProject(
+    scriptOutline?.source.projectId ?? undefined,
+  ).data;
 
-  const minLength = mode === 'roast' ? 5 : 20;
+  const minLength = minScriptLength[mode];
 
   const canSubmit = useMemo(() => {
     // Until the chosen project's idea is in, the text belongs to another one.
-    if (isLoading || cutsLeft === 0 || projectToFill) return false;
+    if (isLoading || isComparing || cutsLeft === 0 || projectToFill) {
+      return false;
+    }
 
     const isHookAValid =
-      script.trim().length >= minLength && script.trim().length <= 3000;
+      script.trim().length >= minLength &&
+      script.trim().length <= maxScriptLength;
     if (mode === 'compare') {
       const isHookBValid =
-        hookB.trim().length >= minLength && hookB.trim().length <= 3000;
+        hookB.trim().length >= minLength &&
+        hookB.trim().length <= maxScriptLength;
       return isHookAValid && isHookBValid;
     }
     return isHookAValid;
-  }, [script, hookB, isLoading, minLength, mode, cutsLeft, projectToFill]);
+  }, [
+    script,
+    hookB,
+    isLoading,
+    isComparing,
+    minLength,
+    mode,
+    cutsLeft,
+    projectToFill,
+  ]);
 
-  const sortedHooks = useMemo(
-    () =>
-      [...hooks].sort((first, second) => {
-        if (first.best_pick === second.best_pick) {
-          return 0;
-        }
-
-        return first.best_pick ? -1 : 1;
-      }),
-    [hooks],
-  );
+  const sortedHooks = useMemo(() => sortHooks(hooks, order), [hooks, order]);
+  const hasResults = comparison !== null || hooks.length > 0;
 
   const extraNiche = niche.trim() === profile?.niche ? '' : niche.trim();
   const buildRequest = (): GenerateHooksRequest => ({
@@ -246,8 +309,6 @@ export function Create({ active, handoff }: CreateProps) {
   }, [active]);
 
   useEffect(() => {
-    const hasResults = compareResult !== null || hooks.length > 0;
-
     if (successfulResultId === 0 || isLoading || !hasResults) {
       return;
     }
@@ -262,15 +323,15 @@ export function Create({ active, handoff }: CreateProps) {
     });
 
     return () => window.cancelAnimationFrame(frameId);
-  }, [compareResult, hooks.length, isLoading, successfulResultId]);
+  }, [hasResults, isLoading, successfulResultId]);
 
   useEffect(() => {
     // Once hooks are cut from the current text, the draft is finished: keep it
     // on screen, but don't bring it back on the next visit. New edits save again.
     const isFinished =
-      currentRequest !== null &&
-      script.trim() === currentRequest.script &&
-      hookB.trim() === (currentRequest.hookB ?? hookB.trim());
+      lastRun !== null &&
+      script.trim() === lastRun.script &&
+      hookB.trim() === (lastRun.hookB ?? hookB.trim());
     const draft = {
       script: isFinished ? '' : script,
       hookB: isFinished ? '' : hookB,
@@ -298,7 +359,7 @@ export function Create({ active, handoff }: CreateProps) {
 
     return () => window.clearTimeout(timeout);
   }, [
-    currentRequest,
+    lastRun,
     script,
     hookB,
     platform,
@@ -400,6 +461,33 @@ export function Create({ active, handoff }: CreateProps) {
     });
   };
 
+  /** Outlines asked for by results that are gone must not open any more. */
+  const forgetOutlines = (): void => {
+    resultVersion.current += 1;
+    expansionRequests.current.clear();
+    setExpandingKeys(new Set());
+    setExpandErrors({});
+  };
+
+  const showHooks = (
+    next: HookResult[],
+    source: ResultSource,
+    critique: RoastCritique | null,
+    locked?: ReadonlySet<HookResult['framework']>,
+  ): void => {
+    forgetOutlines();
+    set.show(next, locked);
+    setHookSource(source);
+    setRoast(critique);
+    setComparison(null);
+  };
+
+  const showComparison = (next: Comparison): void => {
+    // The hooks underneath keep theirs; only a comparison's lines are replaced.
+    setExpandErrors({});
+    setComparison(next);
+  };
+
   const cutHooks = async (): Promise<void> => {
     const request = buildRequest();
 
@@ -409,7 +497,9 @@ export function Create({ active, handoff }: CreateProps) {
       // Out of cuts for today: the notice under the button already says so.
       if (cutsLeft !== 0) {
         setInputError(
-          `Script must be between ${minLength} and 3000 characters.`,
+          mode === 'generate'
+            ? `Write at least ${minLength} characters about the video.`
+            : `A hook needs between ${minLength} and ${maxScriptLength} characters.`,
         );
       }
       return;
@@ -419,13 +509,8 @@ export function Create({ active, handoff }: CreateProps) {
     const owner = ownRun(projectId);
     setIsLoading(true);
     setReplaced(null);
-    resultVersion.current += 1;
-    expansionRequests.current.clear();
-    setExpandingKeys(new Set());
     setInputError(null);
     setSurfaceError(null);
-    setPreviousHooks({});
-    setExpandErrors({});
     setIsOutlineOpen(false);
 
     try {
@@ -434,53 +519,46 @@ export function Create({ active, handoff }: CreateProps) {
         request,
         request.mode === 'compare' ? undefined : setPreviewHooks,
       );
-      setResultProjectId(owner.projectId);
+      const source: ResultSource = {
+        request,
+        projectId: owner.projectId,
+        idea: response.mode === 'generate' ? request.script : '',
+      };
+      setLastRun(request);
 
       if (response.mode === 'compare') {
-        setHooks([]);
-        setRoast(null);
-        setRoastOriginalHook('');
-        setCompareResult(response.compare);
-        setCurrentRequest(request);
-        setSuccessfulResultId((currentId) => currentId + 1);
+        showComparison({
+          ...source,
+          result: response.compare,
+          hookA: request.script,
+          hookB: request.hookB ?? '',
+        });
         saveEntry(request, { compare: response.compare }, owner);
-        trackGenerated(request);
-      } else if (response.mode === 'roast') {
-        setHooks(response.hooks);
-        setRoast(response.roast);
-        setRoastOriginalHook(request.script);
-        setCompareResult(null);
-        setCurrentRequest(request);
-        setSuccessfulResultId((currentId) => currentId + 1);
+      } else {
+        // Hooks kept for one project don't belong among another one's.
+        const locked =
+          hookSource?.projectId === owner.projectId
+            ? set.locked
+            : new Set<never>();
+        const next = keepLocked(hooks, response.hooks, locked);
+        const critique = response.mode === 'roast' ? response.roast : null;
+        showHooks(next, source, critique, locked);
         saveEntry(
           request,
-          { hooks: response.hooks, roast: response.roast },
+          { hooks: next, ...(critique ? { roast: critique } : {}) },
           owner,
         );
-        trackGenerated(request);
-      } else {
-        setHooks(response.hooks);
-        setRoast(null);
-        setRoastOriginalHook('');
-        setCompareResult(null);
-        setCurrentRequest(request);
-        setSuccessfulResultId((currentId) => currentId + 1);
-        saveEntry(request, { hooks: response.hooks }, owner);
-        trackGenerated(request);
       }
+      setSuccessfulResultId((currentId) => currentId + 1);
+      trackGenerated(request);
     } catch (caughtError) {
-      const outOfCuts =
+      // The hooks already on screen stay: a failed cut takes nothing away.
+      if (
         caughtError instanceof HookLabApiError &&
-        caughtError.code === 'daily_limit';
-
-      // Hitting the limit leaves the hooks already on screen untouched.
-      if (outOfCuts) {
+        caughtError.code === 'daily_limit'
+      ) {
         trackEvent('limit_reached');
       } else {
-        setHooks([]);
-        setRoast(null);
-        setCompareResult(null);
-        setRoastOriginalHook('');
         handleError(caughtError);
       }
     } finally {
@@ -498,65 +576,110 @@ export function Create({ active, handoff }: CreateProps) {
     void cutHooksRef.current();
   }, [entry.run]);
 
-  const rewriteCard = async (
-    hook: HookResult,
-    direction: RewriteDirection,
-  ): Promise<void> => {
+  /** One cut that judges the two shortlisted hooks. The set stays as it is. */
+  const compareShortlist = async (): Promise<void> => {
+    const [first, second] = set.shortlist;
+    if (!hookSource || !first || !second || isComparing || isLoading) return;
     const version = resultVersion.current;
+    const owner = ownRun(hookSource.projectId);
+    const request: GenerateHooksRequest = {
+      ...hookSource.request,
+      mode: 'compare',
+      script: first.text,
+      hookB: second.text,
+      creator: buildCreatorContext(),
+    };
+    setIsComparing(true);
     setSurfaceError(null);
-    setRewriting((current) => new Set(current).add(hook.framework));
-
     try {
-      const rewritten = await rewriteHook({
-        hook: hook.text,
-        framework: hook.framework,
-        direction,
-        platform: resultPlatform,
-        hookWindow: currentRequest?.hookWindow ?? hookWindow,
-        creator: buildCreatorContext(),
-      });
-      // New hooks may have arrived meanwhile; this rewrite is for the old set.
+      const response = await generateHooks(request);
+      if (response.mode !== 'compare') return;
+      saveEntry(request, { compare: response.compare }, owner);
+      trackGenerated(request);
+      // Something else was opened meanwhile; the result waits in the history.
       if (version !== resultVersion.current) return;
-      trackEvent('hook_rewritten', { direction, platform: resultPlatform });
-
-      setPreviousHooks((currentPreviousHooks) => ({
-        ...currentPreviousHooks,
-        [hook.framework]: currentPreviousHooks[hook.framework] ?? hook,
-      }));
-      setHooks((currentHooks) =>
-        currentHooks.map((currentHook) =>
-          currentHook.framework === hook.framework
-            ? {
-                ...currentHook,
-                text: rewritten.text,
-                why: rewritten.why,
-                scores: rewritten.scores,
-                // Drop the old overlay rather than pair it with new wording.
-                on_screen_text: rewritten.on_screen_text,
-                visual: rewritten.visual,
-                check_numbers: rewritten.check_numbers,
-              }
-            : currentHook,
-        ),
-      );
+      showComparison({
+        ...hookSource,
+        request,
+        result: response.compare,
+        hookA: first.text,
+        hookB: second.text,
+        cards: { A: first, B: second },
+      });
+      setSuccessfulResultId((currentId) => currentId + 1);
     } catch (caughtError) {
       if (version === resultVersion.current) {
         setSurfaceError(errorMessage(caughtError));
       }
     } finally {
-      setRewriting((current) => {
-        const next = new Set(current);
-        next.delete(hook.framework);
-        return next;
+      setIsComparing(false);
+    }
+  };
+
+  // It only means something while the hooks are on screen.
+  const shortlistToast = useRef(0);
+  const showsHooks = active && comparison === null && set.shortlist.length > 1;
+  useEffect(() => {
+    if (!showsHooks) dismissToast(shortlistToast.current);
+  }, [showsHooks]);
+
+  const shortlistHook = (hook: HookResult): void => {
+    const isSecond =
+      set.shortlist.length === 1 &&
+      set.shortlist[0]?.framework !== hook.framework;
+    set.toggleShortlist(hook.framework);
+    if (isSecond) {
+      shortlistToast.current = showToast('Two hooks are on your shortlist.', {
+        action: {
+          label: 'See them',
+          run: () =>
+            resultsRef.current?.scrollIntoView({
+              behavior: smoothly(),
+              block: 'start',
+            }),
+        },
       });
     }
   };
+
+  const rewriteCard = async (
+    hook: HookResult,
+    wish: RewriteWish,
+  ): Promise<void> => {
+    if (!hookSource) return;
+    setSurfaceError(null);
+    if (await set.rewrite(hook, wish, hookSource.request)) {
+      trackEvent('hook_rewritten', {
+        direction: wish.direction ?? wish.task ?? 'custom',
+        platform: hookSource.request.platform,
+      });
+    }
+  };
+
+  /** Everything known about a result goes along with the chosen line. */
+  const writeScript = (
+    seed: ScriptSeed,
+    source: ResultSource,
+    project = shownProject,
+  ): void =>
+    onScript({
+      platform: source.request.platform,
+      language: source.request.language,
+      tone: source.request.tone,
+      ...(project
+        ? {
+            project: { id: project.id, title: project.title },
+            format: project.contentType,
+          }
+        : {}),
+      ...seed,
+    });
 
   const expandSelectedHook = async (
     key: string,
     hookText: string,
     framework: string,
-    originalScript: string,
+    source: ResultSource,
   ): Promise<void> => {
     if (expansionRequests.current.has(key)) return;
     expansionRequests.current.add(key);
@@ -572,17 +695,17 @@ export function Create({ active, handoff }: CreateProps) {
       const response = await expandHook({
         hook: hookText,
         framework,
-        platform: resultPlatform,
-        originalScript,
-        tone: currentRequest?.tone ?? tone,
-        audience: currentRequest?.audience ?? audience,
-        language: currentRequest?.language ?? language,
+        platform: source.request.platform,
+        originalScript: source.idea || hookText,
+        tone: source.request.tone,
+        audience: source.request.audience,
+        language: source.request.language,
         creator: buildCreatorContext(),
       });
 
       if (version !== resultVersion.current) return;
-      setScriptOutline(response.outline);
-      trackEvent('outline_built', { platform: resultPlatform });
+      setScriptOutline({ outline: response.outline, source });
+      trackEvent('outline_built', { platform: source.request.platform });
       setIsOutlineOpen(true);
     } catch (caughtError) {
       if (version !== resultVersion.current) return;
@@ -598,30 +721,7 @@ export function Create({ active, handoff }: CreateProps) {
     }
   };
 
-  const undoRewrite = (hook: HookResult): void => {
-    const previousHook = previousHooks[hook.framework];
-
-    if (!previousHook) {
-      return;
-    }
-
-    setHooks((currentHooks) =>
-      currentHooks.map((currentHook) =>
-        currentHook.framework === hook.framework ? previousHook : currentHook,
-      ),
-    );
-    setPreviousHooks((currentPreviousHooks) => {
-      const nextPreviousHooks = { ...currentPreviousHooks };
-
-      delete nextPreviousHooks[hook.framework];
-      return nextPreviousHooks;
-    });
-  };
-
   const restoreHistoryEntry = (entry: OpenedEntry): void => {
-    resultVersion.current += 1;
-    expansionRequests.current.clear();
-    setExpandingKeys(new Set());
     setIsOutlineOpen(false);
     setScript(entry.script);
     setHookB(entry.hookB ?? '');
@@ -633,12 +733,7 @@ export function Create({ active, handoff }: CreateProps) {
     setHookWindow(entry.hookWindow);
     setMode(entry.mode);
     setNiche(entry.niche ?? '');
-    setHooks(entry.hooks ?? []);
-    setRoast(entry.roast ?? null);
-    setCompareResult(entry.compare ?? null);
-    setRoastOriginalHook(entry.roast ? entry.script : '');
-    setResultProjectId(hasAccount ? (entry.projectId ?? null) : null);
-    setCurrentRequest({
+    const request: GenerateHooksRequest = {
       script: entry.script,
       hookB: entry.hookB,
       platform: entry.platform,
@@ -649,16 +744,29 @@ export function Create({ active, handoff }: CreateProps) {
       hookWindow: entry.hookWindow,
       mode: entry.mode,
       niche: entry.niche,
-    });
+    };
+    const source: ResultSource = {
+      request,
+      projectId: hasAccount ? (entry.projectId ?? null) : null,
+      idea: entry.mode === 'generate' ? entry.script : '',
+    };
+    showHooks(entry.hooks ?? [], source, entry.roast ?? null);
+    if (entry.compare) {
+      showComparison({
+        ...source,
+        result: entry.compare,
+        hookA: entry.script,
+        hookB: entry.hookB ?? '',
+      });
+    }
+    setLastRun(request);
     setInputError(null);
     setSurfaceError(null);
-    setPreviousHooks({});
-    setExpandErrors({});
   };
 
   const applyHandoff = (next: CreateHandoff): void => {
     const isFinished =
-      script.trim().length === 0 || script.trim() === currentRequest?.script;
+      script.trim().length === 0 || script.trim() === lastRun?.script;
     setReplaced(
       isFinished
         ? null
@@ -747,13 +855,67 @@ export function Create({ active, handoff }: CreateProps) {
     setInputError(null);
   };
 
-  const projectControl = hasAccount
-    ? (hook: NewProjectHook) => (
-        <HookProjectControl hook={hook} projectId={resultProjectId} />
-      )
-    : undefined;
+  const projectControl = (hook: NewProjectHook) =>
+    hasAccount ? (
+      <HookProjectControl hook={hook} projectId={shown?.projectId ?? null} />
+    ) : undefined;
 
-  const hasResults = compareResult !== null || sortedHooks.length > 0;
+  const comparedLine = (line: ComparedLine) => {
+    if (!comparison) return null;
+    const { request, result, hookA, hookB: second, cards, idea } = comparison;
+    const card = line === 'improved' ? undefined : cards?.[line];
+    const text =
+      line === 'improved' ? result.improvedHook : line === 'A' ? hookA : second;
+    const framework =
+      card?.framework ??
+      (line === 'improved'
+        ? 'IMPROVED HOOK'
+        : line === result.winner
+          ? 'COMPARE WINNER'
+          : 'COMPARED HOOK');
+    const key = `compare-${line}`;
+    return (
+      <LineActions
+        text={text}
+        framework={framework}
+        platform={request.platform}
+        saved={library.isSaved(text, request.platform)}
+        onSave={() => library.toggle(text, framework, request.platform)}
+        onScript={() =>
+          writeScript(
+            { hook: text, idea, checkNumbers: card?.check_numbers },
+            comparison,
+          )
+        }
+        onOutline={() =>
+          void expandSelectedHook(key, text, framework, comparison)
+        }
+        isExpanding={expandingKeys.has(key)}
+        expandError={expandErrors[key]}
+        projectControl={projectControl(
+          card
+            ? toProjectHook(card, request)
+            : {
+                text,
+                framework,
+                platform: request.platform,
+                language: request.language,
+                hookWindow: request.hookWindow,
+              },
+        )}
+      />
+    );
+  };
+
+  // A hook that stays isn't shown being replaced.
+  const newPreviews =
+    hookSource?.projectId === projectId
+      ? previewHooks.filter(({ framework }) => !set.locked.has(framework))
+      : previewHooks;
+  const keptCount =
+    hookSource?.projectId === projectId && mode !== 'compare'
+      ? set.locked.size
+      : 0;
   const modeHints: Record<Mode, string> = {
     generate: 'Paste your script or video idea. You get 10 hook options.',
     roast:
@@ -956,31 +1118,38 @@ export function Create({ active, handoff }: CreateProps) {
           <div className="mb-4 flex min-h-11 items-center justify-between gap-4">
             <div>
               <h2 className="font-display text-lg font-semibold text-primary">
-                {compareResult ? 'Comparison' : 'Your hooks'}
+                {comparison ? 'Comparison' : 'Your hooks'}
               </h2>
-              <p className="text-xs text-muted">
+              <p className="text-sm text-secondary">
                 {isLoading
                   ? mode === 'roast'
                     ? 'Roasting your hook…'
                     : mode === 'compare'
                       ? 'Comparing your hooks…'
-                      : 'Writing 10 hooks…'
-                  : compareResult
-                    ? 'Winner picked'
+                      : keptCount > 0
+                        ? `Writing new hooks and keeping ${keptCount} of yours…`
+                        : 'Writing 10 hooks…'
+                  : comparison
+                    ? 'Two hooks, side by side'
                     : hooks.length > 0
-                      ? `${hooks.length} options · best pick first · scores are AI estimates, not view predictions`
+                      ? `${hooks.length} options. Scores are AI estimates, not view predictions.`
                       : 'Results appear here'}
               </p>
-              {!isLoading && hasResults && resultProjectId ? (
-                <ResultProject projectId={resultProjectId} />
+              {!isLoading && shown?.projectId && shownProject ? (
+                <p className="mt-1 text-sm text-secondary">
+                  Made for{' '}
+                  <Link to={projectPath(shown.projectId)} className={textLink}>
+                    {shownProject.title}
+                  </Link>
+                </p>
               ) : null}
             </div>
-            {!isLoading && hasResults && currentRequest ? (
+            {!isLoading && hasResults && shown ? (
               <ExportBar
-                hooks={compareResult ? [] : sortedHooks}
-                request={currentRequest}
-                roast={compareResult ? undefined : (roast ?? undefined)}
-                compare={compareResult ?? undefined}
+                hooks={comparison ? [] : sortedHooks}
+                request={shown.request}
+                roast={comparison ? undefined : (roast ?? undefined)}
+                compare={comparison?.result}
               />
             ) : null}
           </div>
@@ -1010,103 +1179,163 @@ export function Create({ active, handoff }: CreateProps) {
 
           {isLoading ? (
             <div ref={loadingRef} className={`${resultGrid} scroll-mt-4`}>
-              {previewHooks.map((hook) => (
+              {newPreviews.map((hook) => (
                 <PreviewHookCard key={hook.framework} hook={hook} />
               ))}
-              {skeletonItems.slice(previewHooks.length).map((item) => (
-                <SkeletonCard key={item} />
-              ))}
+              {skeletonItems
+                .slice(newPreviews.length + keptCount)
+                .map((item) => (
+                  <SkeletonCard key={item} />
+                ))}
             </div>
-          ) : compareResult ? (
-            <div ref={resultsRef} className="scroll-mt-4 space-y-4">
+          ) : comparison ? (
+            <div ref={resultsRef} className="scroll-mt-4">
+              {hooks.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setComparison(null)}
+                  className={`${quietButton} -mx-2 mb-3`}
+                >
+                  <ArrowLeft size={16} aria-hidden="true" />
+                  Back to your {hooks.length} hooks
+                </button>
+              ) : null}
               <CompareCard
-                compare={compareResult}
-                hookA={resultHookA}
-                hookB={resultHookB}
-                platform={resultPlatform}
-                projectControl={projectControl}
-                winnerSaved={library.isSaved(winnerHook, resultPlatform)}
-                improvedSaved={library.isSaved(
-                  compareResult.improvedHook,
-                  resultPlatform,
-                )}
-                onSaveWinner={() =>
-                  library.toggle(winnerHook, 'COMPARE WINNER', resultPlatform)
-                }
-                onSaveImproved={() =>
-                  library.toggle(
-                    compareResult.improvedHook,
-                    'IMPROVED HOOK',
-                    resultPlatform,
-                  )
-                }
-                isExpandingWinner={expandingKeys.has('compare-winner')}
-                expandError={expandErrors['compare-winner']}
-                onExpandWinner={() => {
-                  const originalContext = winnerHook;
-
-                  void expandSelectedHook(
-                    'compare-winner',
-                    winnerHook,
-                    `COMPARE WINNER ${compareResult.winner}`,
-                    originalContext,
-                  );
-                }}
+                compare={comparison.result}
+                hookA={comparison.hookA}
+                hookB={comparison.hookB}
+                hookWindow={comparison.request.hookWindow}
+                actions={comparedLine}
               />
             </div>
-          ) : sortedHooks.length > 0 ? (
+          ) : hookSource && sortedHooks.length > 0 ? (
             <div ref={resultsRef} className="scroll-mt-4 space-y-4">
               {roast ? (
-                <RoastCard roast={roast} originalHook={roastOriginalHook} />
+                <RoastCard
+                  roast={roast}
+                  originalHook={hookSource.request.script}
+                />
               ) : null}
+              <HookShortlist
+                hooks={set.shortlist}
+                hookWindow={hookSource.request.hookWindow}
+                isComparing={isComparing}
+                blocked={
+                  cutsLeft === 0
+                    ? 'No cuts left today. You can still compare them yourself.'
+                    : undefined
+                }
+                onCompare={() => void compareShortlist()}
+                onRemove={({ framework }) => set.toggleShortlist(framework)}
+                onClear={set.clearShortlist}
+              />
+              <div className="flex items-center justify-between gap-3">
+                <label className="flex min-w-0 items-center gap-2 text-sm text-secondary">
+                  <span className="max-[360px]:sr-only">Order</span>
+                  <select
+                    value={order}
+                    onChange={(event) =>
+                      setOrder(
+                        hookOrders.find(
+                          (item) => item === event.target.value,
+                        ) ?? 'best',
+                      )
+                    }
+                    className={field}
+                  >
+                    {hookOrders.map((item) => (
+                      <option key={item} value={item}>
+                        {hookOrderLabels[item]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  aria-pressed={isCompact ?? false}
+                  onClick={() => compactStore.set(!isCompact)}
+                  className={quietButton}
+                >
+                  <Rows3 size={16} aria-hidden="true" />
+                  Compact
+                </button>
+              </div>
               <div className={resultGrid}>
                 {sortedHooks.map((hook, index) => (
                   <HookCard
-                    key={hook.framework}
+                    // The view decides what starts open, so a switch starts over.
+                    key={`${set.id}-${hook.framework}-${isCompact ? 'compact' : 'full'}`}
                     hook={hook}
                     index={index}
-                    platform={resultPlatform}
-                    hookWindow={currentRequest?.hookWindow ?? hookWindow}
-                    saved={library.isSaved(hook.text, resultPlatform)}
+                    compact={isCompact ?? false}
+                    platform={hookSource.request.platform}
+                    hookWindow={hookSource.request.hookWindow}
+                    saved={library.isSaved(
+                      hook.text,
+                      hookSource.request.platform,
+                    )}
                     onSave={() =>
-                      library.toggle(hook.text, hook.framework, resultPlatform)
+                      library.toggle(
+                        hook.text,
+                        hook.framework,
+                        hookSource.request.platform,
+                      )
                     }
-                    projectControl={projectControl?.({
-                      text: hook.text,
-                      framework: hook.framework,
-                      platform: resultPlatform,
-                      language: currentRequest?.language,
-                      hookWindow: currentRequest?.hookWindow,
-                      scores: hook.scores,
-                      why: hook.why,
-                      onScreenText: hook.on_screen_text,
-                      visual: hook.visual,
-                    })}
-                    canUndo={Boolean(previousHooks[hook.framework])}
-                    isRewriting={rewriting.has(hook.framework)}
+                    projectControl={projectControl(
+                      toProjectHook(hook, hookSource.request),
+                    )}
+                    locked={set.locked.has(hook.framework)}
+                    onLock={() => set.toggleLock(hook.framework)}
+                    shortlisted={set.shortlist.some(
+                      ({ framework }) => framework === hook.framework,
+                    )}
+                    onShortlist={() => shortlistHook(hook)}
+                    onScript={() =>
+                      writeScript(
+                        {
+                          hook: hook.text,
+                          idea: hookSource.idea,
+                          checkNumbers: hook.check_numbers,
+                        },
+                        hookSource,
+                      )
+                    }
+                    onEdit={(text) => set.edit(hook, text)}
+                    canUndo={set.canUndo(hook.framework)}
+                    isRewriting={set.busy.has(hook.framework)}
                     isExpanding={expandingKeys.has(hook.framework)}
                     expandError={expandErrors[hook.framework]}
-                    onRewrite={(direction) => {
-                      void rewriteCard(hook, direction);
+                    onRewrite={(wish) => {
+                      void rewriteCard(hook, wish);
                     }}
-                    onUndo={() => undoRewrite(hook)}
+                    onUndo={() => set.undo(hook.framework)}
                     onPractice={() => setPracticeHook(hook)}
-                    posted={isPosted(posted, hook.text, resultPlatform)}
-                    onPosted={() => {
-                      const added = togglePosted({
-                        text: hook.text,
-                        framework: hook.framework,
-                        platform: resultPlatform,
-                      });
-                      if (added) countEvent('hook_posted');
-                    }}
+                    posted={Boolean(
+                      findPosted(
+                        results.videos,
+                        hook.text,
+                        hookSource.request.platform,
+                      ),
+                    )}
+                    onPosted={
+                      teamId
+                        ? undefined
+                        : () => {
+                            const added = results.togglePosted({
+                              text: hook.text,
+                              framework: hook.framework,
+                              platform: hookSource.request.platform,
+                            });
+                            if (added) countEvent('hook_posted');
+                          }
+                    }
                     onBad={(reason) => countEvent('hook_bad', reason)}
                     onExpand={() => {
                       void expandSelectedHook(
                         hook.framework,
                         hook.text,
                         hook.framework,
-                        currentRequest?.script ?? script,
+                        hookSource,
                       );
                     }}
                   />
@@ -1147,29 +1376,27 @@ export function Create({ active, handoff }: CreateProps) {
 
       <BackToTop />
       <SayItPractice
-        hook={active ? practiceHook : null}
-        hookWindow={currentRequest?.hookWindow ?? hookWindow}
+        line={active ? practiceHook : null}
+        seconds={shown?.request.hookWindow ?? hookWindow}
         onClose={closePractice}
         onPracticed={(fit) => trackEvent('practice_finished', { fit })}
       />
 
       <ScriptOutline
         isOpen={active && isOutlineOpen}
-        outline={scriptOutline}
+        outline={scriptOutline?.outline ?? null}
         onClose={closeOutline}
+        onScript={() => {
+          if (!scriptOutline) return;
+          const { outline, source } = scriptOutline;
+          setIsOutlineOpen(false);
+          writeScript(
+            seedFromOutline(outline, source.idea),
+            source,
+            outlineProject,
+          );
+        }}
       />
     </div>
   );
-}
-
-function ResultProject({ projectId }: { projectId: string }) {
-  const { data } = useProject(projectId);
-  return data ? (
-    <p className="mt-1 text-sm text-secondary">
-      Made for{' '}
-      <Link to={projectPath(projectId)} className={textLink}>
-        {data.title}
-      </Link>
-    </p>
-  ) : null;
 }

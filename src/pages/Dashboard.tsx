@@ -1,17 +1,27 @@
 import {
   Check,
   Copy,
+  FileText,
   Flame,
   FolderPlus,
   Scale,
   Scissors,
   type LucideIcon,
 } from 'lucide-react';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useId,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router-dom';
 
 import { Notice } from '../components/Notice';
+import { EntryStatus } from '../components/calendar/EntryStatus';
 import { StatusBadge } from '../components/projects/StatusBadge';
+import { ScriptItem } from '../components/scripts/ScriptList';
+import { TeamNews, TeamTasks } from '../components/team/TeamHome';
 import {
   iconButton,
   primaryButton,
@@ -23,20 +33,28 @@ import {
 } from '../components/styles';
 import { SkeletonRows } from '../components/ui/Skeleton';
 import { UsageMeter } from '../components/UsageMeter';
-import { projectPath } from '../config/routes';
+import { entryPath, projectPath, scriptsPath } from '../config/routes';
 import { useAccount } from '../hooks/useAccount';
 import { useDna, useProfile } from '../hooks/useAccountData';
+import { useCalendar, useCalendarZone, useToday } from '../hooks/useCalendar';
 import { useHistory } from '../hooks/useHistory';
 import { useHookActions } from '../hooks/useHookActions';
 import { useLocalStore } from '../hooks/useLocalStore';
 import { useProjects } from '../hooks/useProjects';
 import { useSavedHooks } from '../hooks/useSavedHooks';
+import { useScripts } from '../hooks/useScripts';
+import { useCan, useTeam } from '../hooks/useTeams';
 import { cloudMessage } from '../services/cloud';
 import { projectLimits, type ProjectFields } from '../types/projects';
 import { defaultsStore, dnaCompletion } from '../utils/creatorDna';
+import { formatDay } from '../utils/dates';
 import type { OpenCreate } from '../utils/handoff';
+import { openSteps } from '../utils/plannedSteps';
+import { placeEntries } from '../utils/planEntries';
 import { describeTime, projectHandoff } from '../utils/projects';
 import type { SavedHook } from '../utils/savedHooks';
+import type { OpenScript } from '../utils/scripts';
+import { formatTime, weekOf } from '../utils/timeZone';
 
 const greeting = (hour: number): string =>
   hour >= 4 && hour < 12
@@ -47,9 +65,11 @@ const greeting = (hour: number): string =>
 
 function StartBox({
   onCreate,
+  onScript,
   onNewProject,
 }: {
   onCreate: OpenCreate;
+  onScript: OpenScript;
   onNewProject: (fields?: Partial<ProjectFields>) => void;
 }) {
   const defaults = useLocalStore(defaultsStore);
@@ -114,6 +134,14 @@ function StartBox({
         </button>
         <button
           type="button"
+          onClick={() => need((text) => onScript({ idea: text }))}
+          className={secondaryButton}
+        >
+          <FileText size={17} aria-hidden="true" />
+          Write a script
+        </button>
+        <button
+          type="button"
           onClick={() => need((originalIdea) => onNewProject({ originalIdea }))}
           className={secondaryButton}
         >
@@ -163,6 +191,7 @@ function Block({
 }
 
 function ContinueWorking({ onCreate }: { onCreate: OpenCreate }) {
+  const canWrite = useCan()('work.write');
   const { data, error, isPending, isFetching, refetch } = useProjects();
   const recent = data?.filter((project) => !project.archivedAt).slice(0, 5);
 
@@ -194,8 +223,9 @@ function ContinueWorking({ onCreate }: { onCreate: OpenCreate }) {
         </Notice>
       ) : recent.length === 0 ? (
         <p className="max-w-[60ch] text-sm leading-6 text-secondary">
-          Nothing in progress yet. Write an idea above and choose “Create a
-          project”. It keeps the idea, its hooks and your notes together.
+          {canWrite
+            ? 'Nothing in progress yet. Write an idea above and choose “Create a project”. It keeps the idea, its hooks and your notes together.'
+            : 'Nothing in progress yet.'}
         </p>
       ) : (
         <ul className="divide-y divide-white/10 border-y border-white/10">
@@ -217,18 +247,93 @@ function ContinueWorking({ onCreate }: { onCreate: OpenCreate }) {
                 </p>
               </div>
               <StatusBadge project={project} />
-              <button
-                type="button"
-                aria-label={`Resume ${project.title}`}
-                onClick={() => onCreate(projectHandoff(project))}
-                className={secondaryButton}
-              >
-                Resume
-              </button>
+              {canWrite ? (
+                <button
+                  type="button"
+                  aria-label={`Resume ${project.title}`}
+                  onClick={() => onCreate(projectHandoff(project))}
+                  className={secondaryButton}
+                >
+                  Resume
+                </button>
+              ) : null}
             </li>
           ))}
         </ul>
       )}
+    </Block>
+  );
+}
+
+const shownSteps = 5;
+
+/** What is left to film and post this week. Nothing is said without a plan. */
+function ThisWeek() {
+  const { entries } = useCalendar();
+  const { zone } = useCalendarZone();
+  const today = useToday(zone);
+  const steps = useMemo(
+    () => openSteps(placeEntries(entries, zone), weekOf(today)),
+    [entries, zone, today],
+  );
+  if (steps.length === 0) return null;
+  const more = steps.length - shownSteps;
+  return (
+    <Block title="This week" link={{ to: '/app/plan', label: 'Open plan' }}>
+      <ul className="divide-y divide-white/10 border-y border-white/10">
+        {steps.slice(0, shownSteps).map(({ entry, day, isFilming }) => (
+          <li key={`${entry.id}-${day}`} className="py-3">
+            <Link
+              to={entryPath(entry.id)}
+              className="line-clamp-2 break-words rounded-sm text-base font-medium text-primary transition-colors hover:text-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
+            >
+              {entry.title}
+            </Link>
+            <p className="mt-0.5 flex flex-wrap gap-x-3 text-sm leading-6 text-secondary">
+              <span className={day < today ? 'text-amber' : 'text-primary'}>
+                {day < today ? 'Late: ' : ''}
+                {isFilming ? 'Film' : 'Post'}{' '}
+                {day === today ? 'today' : formatDay(day)}
+                {!isFilming && entry.shown.time
+                  ? `, ${formatTime(entry.shown.time)}`
+                  : ''}
+              </span>
+              <EntryStatus status={entry.status} />
+            </p>
+          </li>
+        ))}
+      </ul>
+      {more > 0 ? (
+        <p className="mt-2 text-sm text-secondary">
+          And {more} more in your plan.
+        </p>
+      ) : null}
+    </Block>
+  );
+}
+
+/** Scripts being written. Nothing is said while there are none. */
+function RecentScripts() {
+  const { data } = useScripts();
+  const { data: projects } = useProjects();
+  const drafts = data?.filter(({ status }) => status === 'draft').slice(0, 3);
+  if (!drafts || drafts.length === 0) return null;
+  return (
+    <Block
+      title="Scripts in progress"
+      link={{ to: scriptsPath(true), label: 'All scripts' }}
+    >
+      <ul className="divide-y divide-white/10 border-y border-white/10">
+        {drafts.map((script) => (
+          <ScriptItem
+            key={script.id}
+            script={script}
+            projectTitle={
+              projects?.find(({ id }) => id === script.projectId)?.title
+            }
+          />
+        ))}
+      </ul>
     </Block>
   );
 }
@@ -327,7 +432,9 @@ function Overview() {
 
 function DnaPrompt() {
   const { data: dna } = useDna();
-  if (!dna) return null;
+  const mayChange = useCan()('profile.manage');
+  const team = useTeam();
+  if (!dna || !mayChange) return null;
   const { percent, missing } = dnaCompletion(dna);
   if (missing.length === 0) return null;
   return (
@@ -336,7 +443,7 @@ function DnaPrompt() {
       className="rounded-lg bg-surface-elevated p-4"
     >
       <p className="text-sm font-semibold text-primary">
-        Your Creator DNA is {percent}% filled in
+        {team ? 'The team’s' : 'Your'} Creator DNA is {percent}% filled in
       </p>
       <div
         aria-hidden="true"
@@ -359,13 +466,17 @@ function DnaPrompt() {
 
 export default function Dashboard({
   onCreate,
+  onScript,
   onNewProject,
 }: {
   onCreate: OpenCreate;
+  onScript: OpenScript;
   onNewProject: (fields?: Partial<ProjectFields>) => void;
 }) {
   const { data: profile } = useProfile();
   const { status } = useAccount();
+  const team = useTeam();
+  const canWrite = useCan()('work.write');
   const now = new Date();
   const firstName = profile?.name.trim().split(/\s+/)[0];
 
@@ -387,41 +498,53 @@ export default function Dashboard({
 
       <div className="mt-7 grid gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <div className="min-w-0 space-y-10">
-          <div>
-            <StartBox onCreate={onCreate} onNewProject={onNewProject} />
-            <nav
-              aria-label="Quick actions"
-              className="mt-4 border-t border-white/10 pt-2"
-            >
-              <div className="-mx-2 flex flex-wrap gap-x-3">
-                {quickLinks.map(({ to, label, Icon }) => (
-                  <Link key={to} to={to} className={quietButton}>
-                    <Icon size={16} aria-hidden="true" />
-                    {label}
-                  </Link>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => onNewProject()}
-                  className={quietButton}
-                >
-                  <FolderPlus size={16} aria-hidden="true" />
-                  New project
-                </button>
-              </div>
-            </nav>
-          </div>
+          {canWrite ? (
+            <div>
+              <StartBox
+                onCreate={onCreate}
+                onScript={onScript}
+                onNewProject={onNewProject}
+              />
+              <nav
+                aria-label="Quick actions"
+                className="mt-4 border-t border-white/10 pt-2"
+              >
+                <div className="-mx-2 flex flex-wrap gap-x-3">
+                  {quickLinks.map(({ to, label, Icon }) => (
+                    <Link key={to} to={to} className={quietButton}>
+                      <Icon size={16} aria-hidden="true" />
+                      {label}
+                    </Link>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => onNewProject()}
+                    className={quietButton}
+                  >
+                    <FolderPlus size={16} aria-hidden="true" />
+                    New project
+                  </button>
+                </div>
+              </nav>
+            </div>
+          ) : null}
+          {team ? <TeamTasks /> : null}
+          <ThisWeek />
           <ContinueWorking onCreate={onCreate} />
-          <SavedHooks />
+          <RecentScripts />
+          {/* Saved hooks and past runs are personal, so a team's home has none. */}
+          {team ? null : <SavedHooks />}
         </div>
         <aside aria-label="Your workspace" className="min-w-0 space-y-8">
           <DnaPrompt />
-          <Overview />
-          <Block title="Today">
-            <div className="[&>p]:justify-start [&>p]:text-left [&>p]:text-sm">
-              <UsageMeter status={status} />
-            </div>
-          </Block>
+          {team ? <TeamNews /> : <Overview />}
+          {canWrite ? (
+            <Block title="Today">
+              <div className="[&>p]:justify-start [&>p]:text-left [&>p]:text-sm">
+                <UsageMeter status={status} />
+              </div>
+            </Block>
+          ) : null}
         </aside>
       </div>
     </div>

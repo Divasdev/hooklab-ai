@@ -1,41 +1,54 @@
-import { LoaderCircle, Scissors } from 'lucide-react';
+import { ChevronDown, Compass, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
+import { ChoiceGroup } from '../components/ChoiceGroup';
 import { IdeaCard } from '../components/IdeaCard';
+import { useIdeaActions } from '../components/ideas/useIdeaActions';
 import { Notice } from '../components/Notice';
 import { PageHeader } from '../components/PageHeader';
+import { PlannedToday } from '../components/PlannedToday';
 import { ProfileLine } from '../components/ProfileLine';
+import { Reveal } from '../components/Reveal';
 import {
   field,
   fieldLabel,
   ideaGrid,
   primaryButton,
+  quietButton,
   secondaryButton,
   textLink,
 } from '../components/styles';
+import { SelectField } from '../components/ui/SelectField';
 import { focusExamples } from '../data/creators';
+import { goalLabels } from '../data/scripts';
+import { effortLabels, ideaStartFields, ideaStartLabels } from '../data/studio';
 import { useAccount } from '../hooks/useAccount';
 import { useLocalStore } from '../hooks/useLocalStore';
+import { useResults } from '../hooks/useResults';
 import { errorMessage } from '../services/api';
-import { suggestIdeas } from '../services/studioApi';
+import { replaceIdea, suggestIdeas } from '../services/studioApi';
 import type { CreatorProfile } from '../types/creator';
-import { studioLimits, type VideoIdea } from '../types/studio';
+import { languages, platforms } from '../types/hooks';
+import {
+  efforts,
+  ideaStarts,
+  purposes,
+  studioLimits,
+  type IdeaRequest,
+  type IdeaStart,
+  type IdeaWishes,
+} from '../types/studio';
 import { formatResetIn, remaining } from '../utils/account';
 import { countEvent } from '../utils/appEvents';
 import { describeDay, toDay } from '../utils/dates';
 import type { OpenCreate } from '../utils/handoff';
-import {
-  dismissIdea,
-  ideasStore,
-  ideaToScript,
-  resultsStore,
-  savedIdeasStore,
-  titlesToAvoid,
-  toggleSavedIdea,
-  waitingForResult,
-  weekStore,
-} from '../utils/workspace';
+import { dismissIdea, swapIdea } from '../utils/ideas';
+import type { OpenScript } from '../utils/scripts';
+import { waitingForResult } from '../utils/results';
+import { resultsPath } from '../utils/resultsPath';
+import { showToast } from '../utils/toast';
+import { ideasStore, titlesToAvoid, type KnownIdea } from '../utils/workspace';
 
 interface TodayProps {
   profile: CreatorProfile;
@@ -43,6 +56,7 @@ interface TodayProps {
   fetchNow: boolean;
   onFetched: () => void;
   onCreate: OpenCreate;
+  onScript: OpenScript;
 }
 
 function IdeaSkeleton() {
@@ -64,35 +78,80 @@ function IdeaSkeleton() {
   );
 }
 
-export function Today({ profile, fetchNow, onFetched, onCreate }: TodayProps) {
+/** "Quick to make, build trust, TikTok", for what was asked besides the text. */
+const describeWishes = ({
+  effort,
+  goal,
+  platform,
+  language,
+}: IdeaWishes): string =>
+  [effort && effortLabels[effort], goal && goalLabels[goal], platform, language]
+    .filter(Boolean)
+    .join(' · ');
+
+export function Today({
+  profile,
+  fetchNow,
+  onFetched,
+  onCreate,
+  onScript,
+}: TodayProps) {
   const { status } = useAccount();
   const batch = useLocalStore(ideasStore);
-  const saved = useLocalStore(savedIdeasStore);
-  const waiting = waitingForResult(useLocalStore(resultsStore)).length;
-  const week = useLocalStore(weekStore);
+  const actions = useIdeaActions(onCreate, onScript);
+  const { saved } = actions;
+  const waiting = waitingForResult(useResults().videos).length;
   const [focus, setFocus] = useState('');
+  const [start, setStart] = useState<IdeaStart>('today');
+  const [wishes, setWishes] = useState<Omit<IdeaWishes, 'start'>>({});
+  const [choosing, setChoosing] = useState(false);
+  const [needed, setNeeded] = useState('');
+  const [replacing, setReplacing] = useState<ReadonlySet<string>>(new Set());
+  const focusRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const focusId = useId();
   const running = useRef(false);
 
   const today = toDay();
-  const planned = week?.videos.filter(
-    (video) => video.day === today && video.status !== 'posted',
-  );
   const left = remaining(status, 'ideas');
   const ideas = batch?.ideas ?? [];
 
+  const swapsLeft = remaining(status, 'rewrite');
+
+  const wish = (change: Omit<IdeaWishes, 'start'>): void =>
+    setWishes((current) => ({ ...current, ...change }));
+
   const getIdeas = async (): Promise<void> => {
     if (running.current) return;
+    if (start !== 'today' && focus.trim().length < 5) {
+      setNeeded(ideaStartFields[start].missing);
+      focusRef.current?.focus();
+      return;
+    }
     running.current = true;
     setLoading(true);
     setError(null);
     const about = focus.trim();
     try {
-      const response = await suggestIdeas(about, titlesToAvoid());
-      ideasStore.set({ day: toDay(), focus: about, ideas: response.ideas });
+      const asked: IdeaWishes = { start, ...wishes };
+      const next = await suggestIdeas(about, asked, titlesToAvoid(saved.ideas));
+      const before = ideasStore.get();
+      ideasStore.set({
+        day: toDay(),
+        focus: about,
+        ideas: next,
+        wishes: asked,
+      });
       countEvent('ideas_made');
+      if (before && before.ideas.length > 0) {
+        showToast('New ideas are here.', {
+          action: {
+            label: 'Show the last ones',
+            run: () => ideasStore.set(before),
+          },
+        });
+      }
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -109,14 +168,50 @@ export function Today({ profile, fetchNow, onFetched, onCreate }: TodayProps) {
     void getIdeasRef.current();
   }, [fetchNow, onFetched]);
 
-  const write = (idea: VideoIdea): void =>
-    onCreate({
-      kind: 'write',
-      script: ideaToScript(idea),
-      fillIn: idea.fill_in,
-      platform: profile.platform,
-      language: profile.language,
+  /** One new idea in this one's place. The others stay as they are. */
+  const replace = async (
+    idea: KnownIdea,
+    how: IdeaRequest['how'],
+  ): Promise<void> => {
+    if (!batch || replacing.has(idea.id)) return;
+    setReplacing((ids) => new Set(ids).add(idea.id));
+    try {
+      const next = await replaceIdea(
+        idea,
+        how,
+        batch,
+        titlesToAvoid(saved.ideas),
+      );
+      if (swapIdea(idea.id, next)) {
+        showToast('That idea was replaced.', {
+          action: { label: 'Undo', run: () => swapIdea(next.id, idea) },
+        });
+      } else {
+        // Its place is gone, but it was asked for and has been written.
+        showToast(`One more idea: ${next.title}`, {
+          action: { label: 'Save it', run: () => void saved.save(next) },
+        });
+      }
+    } catch (caught) {
+      showToast(errorMessage(caught), { tone: 'problem' });
+    } finally {
+      setReplacing((ids) => {
+        const rest = new Set(ids);
+        rest.delete(idea.id);
+        return rest;
+      });
+    }
+  };
+
+  const dismiss = (idea: KnownIdea): void => {
+    const undo = dismissIdea(idea);
+    showToast("You won't see that one again.", {
+      action: { label: 'Undo', run: undo },
     });
+  };
+
+  const chosen = describeWishes(wishes);
+  const startField = start === 'today' ? null : ideaStartFields[start];
 
   return (
     <div>
@@ -131,19 +226,44 @@ export function Today({ profile, fetchNow, onFetched, onCreate }: TodayProps) {
           void getIdeas();
         }}
       >
+        <div className="mb-4">
+          <ChoiceGroup
+            label="Start from"
+            values={ideaStarts}
+            selectedValue={start}
+            disabled={loading}
+            formatValue={(value) => ideaStartLabels[value]}
+            onChange={(value) => {
+              setStart(value);
+              setNeeded('');
+            }}
+          />
+        </div>
         <label htmlFor={focusId} className={fieldLabel}>
-          Anything happening today?{' '}
-          <span className="font-normal">(optional)</span>
+          {startField ? (
+            startField.label
+          ) : (
+            <>
+              Anything happening today?{' '}
+              <span className="font-normal">(optional)</span>
+            </>
+          )}
         </label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
+            ref={focusRef}
             id={focusId}
             type="text"
+            aria-invalid={needed ? true : undefined}
+            aria-describedby={needed ? `${focusId}-needed` : undefined}
             value={focus}
             maxLength={studioLimits.focus}
             disabled={loading}
-            placeholder={focusExamples[profile.type]}
-            onChange={(event) => setFocus(event.target.value)}
+            placeholder={startField?.example ?? focusExamples[profile.type]}
+            onChange={(event) => {
+              setFocus(event.target.value);
+              setNeeded('');
+            }}
             className={field}
           />
           <button
@@ -165,7 +285,64 @@ export function Today({ profile, fetchNow, onFetched, onCreate }: TodayProps) {
                 : 'Get ideas'}
           </button>
         </div>
-        <p className="mt-2 text-xs leading-5 text-secondary">
+        {needed ? (
+          <p
+            id={`${focusId}-needed`}
+            role="alert"
+            className="mt-1.5 text-sm text-amber"
+          >
+            {needed}
+          </p>
+        ) : null}
+        <button
+          type="button"
+          aria-expanded={choosing}
+          aria-controls={`${focusId}-wishes`}
+          onClick={() => setChoosing((open) => !open)}
+          className={`${quietButton} -mx-2 mt-1 text-left`}
+        >
+          {chosen || 'Effort, goal and platform'}
+          <ChevronDown
+            size={16}
+            aria-hidden="true"
+            className={`shrink-0 transition-transform duration-200 ${choosing ? 'rotate-180' : ''}`}
+          />
+        </button>
+        <Reveal open={choosing} id={`${focusId}-wishes`}>
+          <div className="grid grid-cols-2 gap-4 px-0.5 pb-3 pt-1 md:grid-cols-4">
+            <SelectField
+              label="Effort"
+              value={wishes.effort ?? ''}
+              options={efforts}
+              formatValue={(value) => effortLabels[value]}
+              emptyLabel="Any"
+              onChange={(effort) => wish({ effort: effort || undefined })}
+            />
+            <SelectField
+              label="Goal"
+              value={wishes.goal ?? ''}
+              options={purposes}
+              formatValue={(value) => goalLabels[value]}
+              emptyLabel="Any"
+              onChange={(goal) => wish({ goal: goal || undefined })}
+            />
+            <SelectField
+              label="Platform"
+              value={wishes.platform ?? ''}
+              options={platforms}
+              emptyLabel="My usual one"
+              onChange={(platform) => wish({ platform: platform || undefined })}
+            />
+            <SelectField
+              label="Language"
+              value={wishes.language ?? ''}
+              options={languages}
+              emptyLabel="My usual one"
+              onChange={(language) => wish({ language: language || undefined })}
+            />
+          </div>
+        </Reveal>
+        <p className="text-sm leading-6 text-secondary">
           {left === 0 && status ? (
             <>
               No idea sets left today. New ones come in{' '}
@@ -183,43 +360,25 @@ export function Today({ profile, fetchNow, onFetched, onCreate }: TodayProps) {
             'You get 6 ideas each time.'
           ) : (
             `You get 6 ideas each time. ${left} more ${left === 1 ? 'set' : 'sets'} today.`
-          )}
+          )}{' '}
+          <button
+            type="button"
+            onClick={actions.startOwn}
+            className={`${textLink} -my-3 min-h-11`}
+          >
+            Write down your own
+          </button>
         </p>
       </form>
 
-      {planned?.map((video) => (
-        <div
-          key={video.id}
-          className="mt-6 flex max-w-3xl flex-wrap items-center gap-x-5 gap-y-3 rounded-lg bg-surface-elevated px-4 py-3.5"
-        >
-          <p className="min-w-0 flex-1 basis-60 text-sm leading-6 text-secondary">
-            In your plan for today{video.status === 'filmed' ? ', filmed' : ''}
-            <span className="block text-base font-medium text-primary">
-              {video.title}
-            </span>
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => write(video)}
-              className={secondaryButton}
-            >
-              <Scissors size={16} aria-hidden="true" />
-              Write hooks
-            </button>
-            <Link to="/app/plan" className={secondaryButton}>
-              Open plan
-            </Link>
-          </div>
-        </div>
-      ))}
+      <PlannedToday onCreate={onCreate} onScript={onScript} />
 
       {waiting > 0 ? (
         <p className="mt-6 text-sm leading-6 text-secondary">
           {waiting === 1
-            ? 'A hook you posted has no result yet.'
-            : `${waiting} hooks you posted have no result yet.`}{' '}
-          <Link to="/app/library?tab=results" className={textLink}>
+            ? 'A video you posted has no result yet.'
+            : `${waiting} videos you posted have no result yet.`}{' '}
+          <Link to={resultsPath('videos')} className={textLink}>
             Say how {waiting === 1 ? 'it' : 'they'} did
           </Link>
         </p>
@@ -260,22 +419,49 @@ export function Today({ profile, fetchNow, onFetched, onCreate }: TodayProps) {
         ) : batch && ideas.length > 0 ? (
           <>
             {batch.day !== today || batch.focus ? (
-              <p className="mb-3 text-sm text-secondary">
-                {batch.day !== today
-                  ? `These are from ${describeDay(batch.day, today)}.`
-                  : ''}
-                {batch.focus ? ` For: ${batch.focus}` : ''}
+              <p className="mb-3 text-sm leading-6 text-secondary">
+                {[
+                  batch.day !== today
+                    ? `These are from ${describeDay(batch.day, today)}.`
+                    : '',
+                  batch.focus ? `For: ${batch.focus}` : '',
+                  batch.wishes.start === 'series'
+                    ? '(in the order to post them)'
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
               </p>
             ) : null}
             <div className={ideaGrid}>
               {ideas.map((idea) => (
                 <IdeaCard
-                  key={idea.title}
+                  key={idea.id}
                   idea={idea}
-                  saved={saved.some(({ title }) => title === idea.title)}
-                  onSave={() => toggleSavedIdea(idea)}
-                  onDismiss={() => dismissIdea(idea)}
-                  onWrite={() => write(idea)}
+                  saved={saved.find(idea) !== undefined}
+                  project={actions.projectOf(idea)}
+                  isReplacing={replacing.has(idea.id)}
+                  menu={[
+                    ...(swapsLeft === 0
+                      ? []
+                      : [
+                          {
+                            label: 'Another idea instead',
+                            Icon: RefreshCw,
+                            onSelect: () => void replace(idea, 'another'),
+                          },
+                          {
+                            label: 'Another angle on this',
+                            Icon: Compass,
+                            onSelect: () => void replace(idea, 'angle'),
+                          },
+                        ]),
+                    ...actions.menu(idea),
+                  ]}
+                  onSave={() => actions.toggleSaved(idea)}
+                  onDismiss={() => dismiss(idea)}
+                  onWrite={() => actions.writeHooks(idea)}
+                  onScript={() => actions.writeScript(idea)}
                 />
               ))}
             </div>
@@ -288,6 +474,7 @@ export function Today({ profile, fetchNow, onFetched, onCreate }: TodayProps) {
           </p>
         )}
       </section>
+      {actions.dialogs}
     </div>
   );
 }

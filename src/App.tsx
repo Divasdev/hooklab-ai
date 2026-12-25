@@ -23,13 +23,15 @@ import {
   isOpenAppPath,
   projectPath,
   readId,
+  scriptsPath,
   studioPath,
 } from './config/routes';
-import { useProfile } from './hooks/useAccountData';
+import { useProfile, useTeamId } from './hooks/useAccountData';
 import { useAccountSync } from './hooks/useAccountSync';
 import { useAuth } from './hooks/useAuth';
 import { useLocalStore } from './hooks/useLocalStore';
 import { usePageMeta } from './hooks/usePageMeta';
+import { useCan } from './hooks/useTeams';
 import { getAccountId } from './lib/accountScope';
 import { Ask } from './pages/Ask';
 import { Create } from './pages/Create';
@@ -39,9 +41,13 @@ import { Setup } from './pages/Setup';
 import { Today } from './pages/Today';
 import { You } from './pages/You';
 import { QueryProvider } from './providers/QueryProvider';
+import { WorkspaceProvider } from './providers/WorkspaceProvider';
 import { creatorTypes } from './types/creator';
 import type { ProjectFields } from './types/projects';
 import type { CreateHandoff } from './utils/handoff';
+import type { ScriptSeed } from './utils/scripts';
+import { setupStore, startSetup } from './utils/scriptSetup';
+import { showToast } from './utils/toast';
 import { signInPath } from './utils/returnPath';
 import { profileStore } from './utils/workspace';
 
@@ -51,32 +57,46 @@ if (getAccountId()) void loadWorkspace().catch(() => undefined);
 
 const WorkspaceLayout = lazy(loadWorkspace);
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Scripts = lazy(() => import('./pages/Scripts'));
 const Projects = lazy(() => import('./pages/Projects'));
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'));
+const Deals = lazy(() => import('./pages/Deals'));
+const DealDetail = lazy(() => import('./pages/DealDetail'));
+const MediaKit = lazy(() => import('./pages/MediaKit'));
 const ProjectDialog = lazy(() => import('./components/projects/ProjectDialog'));
 const CreatorProfile = lazy(() => import('./pages/CreatorProfile'));
 const Settings = lazy(() => import('./pages/Settings'));
+const Team = lazy(() => import('./pages/Team'));
+const PlanReader = lazy(() =>
+  import('./pages/PlanReader').then((page) => ({ default: page.PlanReader })),
+);
 const Onboarding = lazy(() => import('./pages/Onboarding'));
 
 const titles = {
   today: 'What to film today',
   create: 'Create hooks',
+  scripts: 'Scripts',
   ask: 'Ask',
-  plan: 'Your week',
+  plan: 'Plan',
   library: 'Library',
   you: 'You',
   setup: 'What do you make?',
   dashboard: 'Home',
   projects: 'Projects',
   project: 'Project',
+  deals: 'Brand deals',
+  deal: 'Brand deal',
+  mediakit: 'Media kit',
   creator: 'Creator DNA',
   settings: 'Settings',
+  team: 'Team',
   onboarding: 'Set up your workspace',
 } as const;
 type Page = keyof typeof titles;
 
 const openPages: readonly Page[] = [
   'create',
+  'scripts',
   'ask',
   'plan',
   'library',
@@ -86,9 +106,13 @@ const openPages: readonly Page[] = [
 const accountPages: Record<string, Page> = {
   '/dashboard': 'dashboard',
   '/studio/hooks': 'create',
+  '/studio/scripts': 'scripts',
   '/projects': 'projects',
+  '/deals': 'deals',
+  '/deals/media-kit': 'mediakit',
   '/creator-profile': 'creator',
   '/settings': 'settings',
+  '/team': 'team',
   '/onboarding': 'onboarding',
 };
 
@@ -96,16 +120,21 @@ const accountPages: Record<string, Page> = {
 const keptPages: readonly Page[] = [
   'today',
   'create',
+  'scripts',
   'ask',
   'plan',
   'creator',
 ];
+
+/** Pages that make something. In a team, someone who only reads has none. */
+const writersPages: readonly Page[] = ['today', 'create', 'ask', 'library'];
 
 const pageAt = (address: string): Page | undefined => {
   const pathname = address.replace(/(.)\/$/, '$1');
   if (pathname === '/app') return 'today';
   if (pathname in accountPages) return accountPages[pathname];
   if (readId(pathname.replace('/projects/', ''))) return 'project';
+  if (readId(pathname.replace('/deals/', ''))) return 'deal';
   return openPages.find((page) => pathname === `/app/${page}`);
 };
 
@@ -131,6 +160,9 @@ const accountAddress = (
 ): string | null => {
   if (page === 'create' && isOpenAppPath(pathname)) {
     return `${studioPath()}${search}`;
+  }
+  if (page === 'scripts' && isOpenAppPath(pathname)) {
+    return `${scriptsPath(true)}${search}`;
   }
   if (page === 'setup') return '/creator-profile';
   if (page === 'you') {
@@ -168,6 +200,8 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
   const navigate = useNavigate();
   const profile = useLocalStore(profileStore);
   const account = useProfile().data;
+  const teamId = useTeamId();
+  const canWrite = useCan()('work.write');
   const page = pageAt(pathname);
   const [visited, setVisited] = useState<ReadonlySet<Page>>(new Set());
   const [handoff, setHandoff] = useState<CreateHandoff | null>(null);
@@ -181,8 +215,13 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
     setVisited(new Set(visited).add(page));
   }
 
-  // Two projects are two places, everything else is one place per page.
-  const place = page === 'project' ? pathname : page;
+  // Two projects or scripts are two places, everything else is one per page.
+  const place =
+    page === 'project' || page === 'deal'
+      ? pathname
+      : page === 'scripts'
+        ? `scripts${search}`
+        : page;
   useLayoutEffect(() => {
     if (!place) return;
     window.scrollTo({
@@ -211,6 +250,22 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
     },
     [navigate, hasAccount],
   );
+  const openScript = useCallback(
+    (seed: ScriptSeed) => {
+      const unfinished = startSetup(seed);
+      if (unfinished) {
+        showToast('The script you were setting up was put aside.', {
+          action: {
+            label: 'Bring it back',
+            run: () => setupStore.set(unfinished),
+          },
+        });
+      }
+      scrollPositions.current['scripts?new=1'] = 0;
+      void navigate(`${scriptsPath(hasAccount)}?new=1`);
+    },
+    [navigate, hasAccount],
+  );
   const openNewProject = useCallback(
     (fields: Partial<ProjectFields> = {}) => setNewProject(fields),
     [],
@@ -218,21 +273,32 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
   const ideasFetched = useCallback(() => setFetchIdeas(false), []);
 
   if (!page) {
-    const home = pathname.startsWith('/projects') ? '/projects' : '/app';
+    const home =
+      ['/projects', '/deals'].find((path) => pathname.startsWith(path)) ??
+      '/app';
     return <Navigate to={home} replace />;
   }
   if (page === 'today' && isOldCreateLink(search)) {
     return <Navigate to={`/app/create${search}`} replace />;
   }
+  if (!canWrite && writersPages.includes(page)) {
+    return <Navigate to="/dashboard" replace />;
+  }
   if (hasAccount) {
     const address = accountAddress(page, pathname, search, hash);
     if (address) return <Navigate to={address} replace />;
-    if (page === 'dashboard' && account && !account.onboardingCompleted) {
+    // The setup steps are about one's own work, so a team's home comes without.
+    if (
+      page === 'dashboard' &&
+      !teamId &&
+      account &&
+      !account.onboardingCompleted
+    ) {
       return <Navigate to="/onboarding" replace />;
     }
   }
 
-  const needsProfile = page === 'today' || page === 'ask' || page === 'plan';
+  const needsProfile = page === 'today' || page === 'ask';
   const asksFirst = !profile && needsProfile;
   const wantedType = new URLSearchParams(search).get('type');
 
@@ -257,11 +323,16 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
         <>
           <PageHeader title={titles[page]} />
           <EmptyState
-            title="First, what do you make?"
+            title={
+              teamId
+                ? 'First, what does this team make?'
+                : 'First, what do you make?'
+            }
             action={{ to: '/creator-profile', label: 'Open Creator DNA' }}
           >
-            Ideas, answers and weekly plans are written for your kind of videos.
-            Pick what you make in Creator DNA and this page starts working.
+            {teamId
+              ? 'Ideas and answers are written for one kind of videos. An admin picks it in Creator DNA and this page starts working.'
+              : 'Ideas and answers are written for your kind of videos. Pick what you make in Creator DNA and this page starts working.'}
           </EmptyState>
         </>
       ) : page === 'setup' || asksFirst ? (
@@ -288,10 +359,24 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
               fetchNow={fetchIdeas}
               onFetched={ideasFetched}
               onCreate={openCreate}
+              onScript={openScript}
             />,
           )
         : null}
-      {keep('create', <Create active={page === 'create'} handoff={handoff} />)}
+      {keep(
+        'create',
+        <Create
+          active={page === 'create'}
+          handoff={handoff}
+          onScript={openScript}
+        />,
+      )}
+      {keep(
+        'scripts',
+        <Suspense fallback={<PageLoading />}>
+          <Scripts active={page === 'scripts'} />
+        </Suspense>,
+      )}
       {profile
         ? keep(
             'ask',
@@ -299,19 +384,38 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
               profile={profile}
               active={page === 'ask'}
               onCreate={openCreate}
+              onScript={openScript}
             />,
           )
         : null}
-      {profile
-        ? keep('plan', <PlanPage profile={profile} onCreate={openCreate} />)
-        : null}
-      {show('library', <LibraryPage onCreate={openCreate} />)}
+      {keep(
+        'plan',
+        canWrite ? (
+          <PlanPage
+            active={page === 'plan'}
+            onCreate={openCreate}
+            onScript={openScript}
+          />
+        ) : (
+          <Suspense fallback={<PageLoading />}>
+            <PlanReader />
+          </Suspense>
+        ),
+      )}
+      {show(
+        'library',
+        <LibraryPage onCreate={openCreate} onScript={openScript} />,
+      )}
       {show('you', <You />)}
       {hasAccount ? (
         <>
           {show(
             'dashboard',
-            <Dashboard onCreate={openCreate} onNewProject={openNewProject} />,
+            <Dashboard
+              onCreate={openCreate}
+              onScript={openScript}
+              onNewProject={openNewProject}
+            />,
           )}
           {show('projects', <Projects onNewProject={openNewProject} />)}
           {show(
@@ -319,8 +423,15 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
             <ProjectDetail
               projectId={pathname.replace(/^\/projects\/|\/$/g, '')}
               onCreate={openCreate}
+              onScript={openScript}
             />,
           )}
+          {show('deals', <Deals />)}
+          {show(
+            'deal',
+            <DealDetail dealId={pathname.replace(/^\/deals\/|\/$/g, '')} />,
+          )}
+          {show('mediakit', <MediaKit />)}
           {keep(
             'creator',
             <Suspense fallback={<PageLoading />}>
@@ -328,6 +439,7 @@ function AppPages({ hasAccount, notice }: AppPagesProps) {
             </Suspense>,
           )}
           {show('settings', <Settings />)}
+          {show('team', <Team />)}
           {show('onboarding', <Onboarding onNewProject={openNewProject} />)}
         </>
       ) : null}
@@ -420,7 +532,9 @@ function Gate() {
   if (user) {
     return (
       <Suspense fallback={<PageFallback />}>
-        <AccountPages key={user.id} />
+        <WorkspaceProvider key={user.id}>
+          {(workspace) => <AccountPages key={workspace} />}
+        </WorkspaceProvider>
       </Suspense>
     );
   }

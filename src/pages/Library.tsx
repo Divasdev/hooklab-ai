@@ -1,77 +1,47 @@
 import { Link, useSearchParams } from 'react-router-dom';
 
-import { EmptyState } from '../components/EmptyState';
 import { HistoryPanel } from '../components/HistoryPanel';
-import { IdeaCard } from '../components/IdeaCard';
+import { SavedIdeas } from '../components/ideas/SavedIdeas';
 import { PageHeader } from '../components/PageHeader';
 import { ResultsPanel } from '../components/ResultsPanel';
 import { SavedHooksPanel } from '../components/SavedHooksPanel';
-import { ideaGrid } from '../components/styles';
+import { LibraryScripts } from '../components/scripts/LibraryScripts';
+import { secondaryButton } from '../components/styles';
 import { useHistory } from '../hooks/useHistory';
-import { useLocalStore } from '../hooks/useLocalStore';
+import { useResults } from '../hooks/useResults';
 import { useSavedHooks } from '../hooks/useSavedHooks';
+import { useSavedIdeas } from '../hooks/useSavedIdeas';
+import { useScripts } from '../hooks/useScripts';
+import { useOpenWorkspace, useTeam } from '../hooks/useTeams';
 import type { OpenCreate } from '../utils/handoff';
-import {
-  ideaToScript,
-  profileStore,
-  resultsStore,
-  savedIdeasStore,
-  toggleSavedIdea,
-} from '../utils/workspace';
+import type { OpenScript } from '../utils/scripts';
 
 const tabs = [
   { id: 'hooks', label: 'Hooks' },
   { id: 'ideas', label: 'Ideas' },
+  { id: 'scripts', label: 'Scripts' },
   { id: 'results', label: 'Results' },
   { id: 'history', label: 'History' },
 ] as const;
 
-function SavedIdeas({ onCreate }: { onCreate: OpenCreate }) {
-  const ideas = useLocalStore(savedIdeasStore);
-  const profile = useLocalStore(profileStore);
-
-  if (ideas.length === 0) {
-    return (
-      <EmptyState
-        title="No saved ideas yet"
-        action={{ to: '/app', label: 'Get ideas' }}
-      >
-        Save an idea on Today and it waits here until you film it.
-      </EmptyState>
-    );
-  }
-
-  return (
-    <div className={ideaGrid}>
-      {ideas.map((idea) => (
-        <IdeaCard
-          key={idea.id}
-          idea={idea}
-          saved
-          onSave={() => toggleSavedIdea(idea)}
-          onWrite={() =>
-            onCreate({
-              kind: 'write',
-              script: ideaToScript(idea),
-              fillIn: idea.fill_in,
-              platform: profile?.platform,
-              language: profile?.language,
-            })
-          }
-        />
-      ))}
-    </div>
-  );
-}
-
-export function LibraryPage({ onCreate }: { onCreate: OpenCreate }) {
+export function LibraryPage({
+  onCreate,
+  onScript,
+}: {
+  onCreate: OpenCreate;
+  onScript: OpenScript;
+}) {
   const [params] = useSearchParams();
   const asked = params.get('tab');
+  const team = useTeam();
+  const open = useOpenWorkspace();
   const tab = tabs.find(({ id }) => id === asked)?.id ?? 'hooks';
+  const results = useResults();
   const counts = {
     hooks: useSavedHooks().savedHooks.length,
-    ideas: useLocalStore(savedIdeasStore).length,
-    results: useLocalStore(resultsStore).length,
+    ideas: useSavedIdeas().ideas.length,
+    scripts: useScripts().data?.length ?? 0,
+    results: results.videos.length,
     history: useHistory().total,
   };
 
@@ -101,10 +71,32 @@ export function LibraryPage({ onCreate }: { onCreate: OpenCreate }) {
           </Link>
         ))}
       </nav>
+      {team ? (
+        <p className="mt-4 max-w-[65ch] text-sm leading-6 text-secondary">
+          {tab === 'ideas' || tab === 'scripts'
+            ? `These belong to “${team.name}”. Everyone in the team sees them.`
+            : tab === 'results'
+              ? 'Results belong to a person, not to a team, so none are kept or shown here.'
+              : 'Only you see these, also while a team is open.'}
+        </p>
+      ) : null}
       <div className="mt-6">
         {tab === 'hooks' ? <SavedHooksPanel onCreate={onCreate} /> : null}
-        {tab === 'ideas' ? <SavedIdeas onCreate={onCreate} /> : null}
-        {tab === 'results' ? <ResultsPanel /> : null}
+        {tab === 'ideas' ? (
+          <SavedIdeas onCreate={onCreate} onScript={onScript} />
+        ) : null}
+        {tab === 'scripts' ? <LibraryScripts onScript={onScript} /> : null}
+        {tab !== 'results' ? null : team ? (
+          <button
+            type="button"
+            onClick={() => open(null, '/app/library?tab=results')}
+            className={secondaryButton}
+          >
+            Open your own results
+          </button>
+        ) : (
+          <ResultsPanel results={results} />
+        )}
         {tab === 'history' ? <HistoryPanel onCreate={onCreate} /> : null}
       </div>
     </div>

@@ -25,6 +25,7 @@ import { MultiChoice } from '../components/ui/MultiChoice';
 import { SelectField } from '../components/ui/SelectField';
 import { SkeletonRows } from '../components/ui/Skeleton';
 import { TagInput } from '../components/ui/TagInput';
+import { TeamCreators } from '../components/team/TeamCreators';
 import { VoicePanel } from '../components/VoicePanel';
 import {
   goalNames,
@@ -34,7 +35,13 @@ import {
   windowNames,
 } from '../data/creatorDna';
 import { contentTypeLabels } from '../data/projects';
-import { useDna, useSaveDna } from '../hooks/useAccountData';
+import {
+  useDna,
+  useSaveDna,
+  useTeamCreator,
+  useTeamId,
+} from '../hooks/useAccountData';
+import { useCan } from '../hooks/useTeams';
 import { cloudMessage } from '../services/cloud';
 import { contentGoals, type CreatorDna } from '../types/account';
 import { audienceLevels, personalityTraits } from '../types/creator';
@@ -77,12 +84,28 @@ export default function CreatorProfile({ active }: { active: boolean }) {
   const { mutate, isPending } = useSaveDna();
   const navigate = useNavigate();
   const { hash } = useLocation();
+  const teamId = useTeamId();
+  const mayChange = useCan()('profile.manage');
+  // A team can have several creators. What was typed for one stays with them.
+  const creatorId = useTeamCreator()?.id ?? '';
+  const [edits, setEdits] = useState<Record<string, CreatorDna | null>>({});
   /** What was changed here and not saved yet. Null follows the account. */
-  const [edited, setEdited] = useState<CreatorDna | null>(null);
+  const edited = edits[creatorId] ?? null;
+  const setEdited = useCallback(
+    (next: CreatorDna | null): void =>
+      setEdits((current) => ({ ...current, [creatorId]: next })),
+    [creatorId],
+  );
   const [errors, setErrors] = useState<FormErrors<CreatorDna>>({});
   const [failure, setFailure] = useState('');
   const editedRef = useRef(edited);
   editedRef.current = edited;
+  const [shownId, setShownId] = useState(creatorId);
+  if (shownId !== creatorId) {
+    setShownId(creatorId);
+    setErrors({});
+    setFailure('');
+  }
   const isDirty = Boolean(edited && data && !sameDna(edited, data));
 
   const save = useCallback((): void => {
@@ -103,7 +126,7 @@ export default function CreatorProfile({ active }: { active: boolean }) {
       },
       onError: (caught) => setFailure(cloudMessage(caught)),
     });
-  }, [mutate]);
+  }, [mutate, setEdited]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -138,8 +161,9 @@ export default function CreatorProfile({ active }: { active: boolean }) {
 
   const header = (
     <PageHeader title="Creator DNA">
-      What you tell HookLab here shapes ideas, hooks and answers. Your name,
-      picture and bio are never sent to the AI.
+      {teamId
+        ? "Shared by the team: ideas, hooks and answers in this workspace use it. Your own Creator DNA doesn't change. Names and bios are never sent to the AI."
+        : 'What you tell HookLab here shapes ideas, hooks and answers. Your name, picture and bio are never sent to the AI.'}
     </PageHeader>
   );
 
@@ -256,6 +280,7 @@ export default function CreatorProfile({ active }: { active: boolean }) {
   return (
     <div>
       {header}
+      {teamId ? <TeamCreators mayManage={mayChange} /> : null}
       <div className="mt-6 grid gap-x-12 gap-y-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
         <aside className="lg:sticky lg:top-8 lg:self-start">
           <p className="text-sm tabular-nums text-primary">
@@ -306,265 +331,276 @@ export default function CreatorProfile({ active }: { active: boolean }) {
 
         <form
           noValidate
-          className="min-w-0 space-y-10"
+          className="min-w-0"
           onSubmit={(event) => {
             event.preventDefault();
             save();
           }}
         >
-          <Section id="identity" title="What you make">
-            {textField('creator_name', 'Creator name', 'How viewers know you.')}
-            <AvatarField />
-            <TypePicker
-              type={dna.creator_type}
-              niche={dna.niche}
-              nicheError={errors.niche}
-              onChange={set}
-            />
-            {tagField(
-              'sub_niches',
-              'Other topics you cover',
-              'Street food',
-              'Press Enter after each one.',
-            )}
-            {longField(
-              'bio',
-              'Short bio',
-              'Only for you. It is not used for hooks.',
-              'Weekend traveller from Pune, always on a budget.',
-            )}
-          </Section>
-
-          <Section id="audience" title="Who watches">
-            {textField(
-              'target_audience',
-              'Who are your videos for?',
-              undefined,
-              'Students who want to travel cheaply',
-            )}
-            <ChoiceGroup
-              label="How much do they already know?"
-              values={audienceLevels}
-              selectedValue={dna.audience_level ?? undefined}
-              formatValue={(value) => levelNames[value]}
-              onChange={(audience_level) => set({ audience_level })}
-            />
-            {tagField(
-              'audience_interests',
-              'What else are they into?',
-              'Hostels, cafes, photography',
-            )}
-            {longField(
-              'audience_problems',
-              'What do they struggle with?',
-              undefined,
-              "They think a trip needs a lot of money, and don't know where to start.",
-            )}
-          </Section>
-
-          <Section id="content" title="Where and how you post">
-            <MultiChoice
-              label="Platforms"
-              hint="(the first one you pick is used by default)"
-              values={platforms}
-              selected={dna.preferred_platforms}
-              onChange={(preferred_platforms) => set({ preferred_platforms })}
-            />
-            <MultiChoice
-              label="Languages you speak in videos"
-              hint="(the first one is used by default)"
-              values={languages}
-              selected={dna.preferred_languages}
-              onChange={(preferred_languages) => set({ preferred_languages })}
-            />
-            <ChoiceGroup
-              label="Usual hook length"
-              values={hookWindows}
-              selectedValue={dna.preferred_hook_duration ?? undefined}
-              formatValue={(value) => windowNames[value]}
-              onChange={(preferred_hook_duration) =>
-                set({ preferred_hook_duration })
-              }
-            />
-            {tagField(
-              'content_pillars',
-              'Themes you come back to',
-              'Budget breakdowns',
-            )}
-            <SelectField
-              label="Kind of video you make most"
-              value={dna.content_format ?? ''}
-              options={contentTypes}
-              emptyLabel="No preference"
-              formatValue={(value) => contentTypeLabels[value]}
-              onChange={(value) => set({ content_format: value || null })}
-            />
-          </Section>
-
-          <Section id="voice" title="How you sound">
-            <ChoiceGroup
-              label="Usual tone"
-              values={tones}
-              selectedValue={dna.preferred_tone ?? undefined}
-              formatValue={(value) => toneNames[value]}
-              onChange={(preferred_tone) => set({ preferred_tone })}
-            />
-            <MultiChoice
-              label="On camera you are"
-              values={personalityTraits}
-              selected={dna.personality}
-              formatValue={(value) => traitNames[value]}
-              onChange={(personality) => set({ personality })}
-            />
-            {longField(
-              'writing_style',
-              'Your style in your own words',
-              undefined,
-              'Short sentences. I talk like I would to a friend, and I admit mistakes.',
-            )}
-          </Section>
-
-          <Section id="goals" title="What you want">
-            <MultiChoice
-              label="Goals"
-              hint="(the first one counts most)"
-              values={contentGoals}
-              selected={dna.content_goals}
-              formatValue={(value) => goalNames[value]}
-              onChange={(content_goals) => set({ content_goals })}
-            />
-          </Section>
-
-          <Section id="examples" title="Examples of your words">
-            <Field
-              label="Hooks you like"
-              hint={`One per line, up to ${dnaMax.hooks}. The AI learns the style and never copies them.`}
-              error={errors.example_content}
-            >
-              {(control) => (
-                <textarea
-                  {...control}
-                  rows={4}
-                  value={hooks.join('\n')}
-                  placeholder="I spent ₹900 on this whole trip."
-                  onChange={(event) =>
-                    set({
-                      example_content: {
-                        scripts,
-                        hooks: event.target.value
-                          .split('\n')
-                          .slice(0, dnaMax.hooks)
-                          .map((item) => item.slice(0, dnaMax.hook)),
-                      },
-                    })
-                  }
-                  className={textArea}
-                />
+          <fieldset disabled={!mayChange} className="min-w-0 space-y-10">
+            <Section id="identity" title="What you make">
+              {textField(
+                'creator_name',
+                'Creator name',
+                'How viewers know you.',
               )}
-            </Field>
-            {Array.from(
-              { length: Math.min(dnaMax.scripts, scripts.length + 1) },
-              (_, index) => (
-                <Field
-                  key={index}
-                  label={
-                    index === 0 ? 'A script you wrote' : `Script ${index + 1}`
-                  }
-                  optional
-                  hint={
-                    index === 0
-                      ? 'The first lines are used as an example of how you write.'
-                      : undefined
-                  }
-                  count={{
-                    length: scripts[index]?.length ?? 0,
-                    max: dnaMax.script,
-                  }}
-                >
-                  {(control) => (
-                    <textarea
-                      {...control}
-                      rows={index < scripts.length ? 5 : 2}
-                      value={scripts[index] ?? ''}
-                      maxLength={dnaMax.script}
-                      onChange={(event) => {
-                        const next = [...scripts];
-                        next[index] = event.target.value;
-                        set({
-                          example_content: {
-                            hooks,
-                            // An emptied last one makes room again.
-                            scripts:
-                              next[next.length - 1] === ''
-                                ? next.slice(0, -1)
-                                : next,
-                          },
-                        });
-                      }}
-                      className={textArea}
-                    />
-                  )}
-                </Field>
-              ),
-            )}
-            {tagField(
-              'common_phrases',
-              'Phrases you use a lot',
-              'Sach batau toh',
-            )}
-            {tagField(
-              'words_to_avoid',
-              'Words you never want to see',
-              'Hack, insane',
-            )}
-          </Section>
+              {teamId ? null : <AvatarField />}
+              <TypePicker
+                type={dna.creator_type}
+                niche={dna.niche}
+                nicheError={errors.niche}
+                onChange={set}
+              />
+              {tagField(
+                'sub_niches',
+                'Other topics you cover',
+                'Street food',
+                'Press Enter after each one.',
+              )}
+              {longField(
+                'bio',
+                'Short bio',
+                teamId
+                  ? 'Only for the team. It is not used for hooks.'
+                  : 'Only for you. It is not used for hooks.',
+                'Weekend traveller from Pune, always on a budget.',
+              )}
+            </Section>
 
-          {isDirty || isPending || failure ? (
-            <div className="sticky bottom-3 z-20 rounded-lg border border-white/15 bg-surface-elevated px-4 py-3 shadow-panel">
-              {failure ? (
-                <p role="alert" className="mb-2 text-sm text-amber">
-                  {failure}
-                </p>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <p role="status" className="mr-auto text-sm text-secondary">
-                  {isPending ? 'Saving…' : 'You have unsaved changes.'}
-                </p>
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() => {
-                    setEdited(null);
-                    setErrors({});
-                    setFailure('');
-                  }}
-                  className={quietButton}
-                >
-                  Discard
-                </button>
-                <button
-                  type="submit"
-                  disabled={isPending || !isDirty}
-                  className={primaryButton}
-                >
-                  Save changes
-                </button>
+            <Section id="audience" title="Who watches">
+              {textField(
+                'target_audience',
+                'Who are your videos for?',
+                undefined,
+                'Students who want to travel cheaply',
+              )}
+              <ChoiceGroup
+                label="How much do they already know?"
+                values={audienceLevels}
+                selectedValue={dna.audience_level ?? undefined}
+                formatValue={(value) => levelNames[value]}
+                onChange={(audience_level) => set({ audience_level })}
+              />
+              {tagField(
+                'audience_interests',
+                'What else are they into?',
+                'Hostels, cafes, photography',
+              )}
+              {longField(
+                'audience_problems',
+                'What do they struggle with?',
+                undefined,
+                "They think a trip needs a lot of money, and don't know where to start.",
+              )}
+            </Section>
+
+            <Section id="content" title="Where and how you post">
+              <MultiChoice
+                label="Platforms"
+                hint="(the first one you pick is used by default)"
+                values={platforms}
+                selected={dna.preferred_platforms}
+                onChange={(preferred_platforms) => set({ preferred_platforms })}
+              />
+              <MultiChoice
+                label="Languages you speak in videos"
+                hint="(the first one is used by default)"
+                values={languages}
+                selected={dna.preferred_languages}
+                onChange={(preferred_languages) => set({ preferred_languages })}
+              />
+              <ChoiceGroup
+                label="Usual hook length"
+                values={hookWindows}
+                selectedValue={dna.preferred_hook_duration ?? undefined}
+                formatValue={(value) => windowNames[value]}
+                onChange={(preferred_hook_duration) =>
+                  set({ preferred_hook_duration })
+                }
+              />
+              {tagField(
+                'content_pillars',
+                'Themes you come back to',
+                'Budget breakdowns',
+              )}
+              <SelectField
+                label="Kind of video you make most"
+                value={dna.content_format ?? ''}
+                options={contentTypes}
+                emptyLabel="No preference"
+                formatValue={(value) => contentTypeLabels[value]}
+                onChange={(value) => set({ content_format: value || null })}
+              />
+            </Section>
+
+            <Section id="voice" title="How you sound">
+              <ChoiceGroup
+                label="Usual tone"
+                values={tones}
+                selectedValue={dna.preferred_tone ?? undefined}
+                formatValue={(value) => toneNames[value]}
+                onChange={(preferred_tone) => set({ preferred_tone })}
+              />
+              <MultiChoice
+                label="On camera you are"
+                values={personalityTraits}
+                selected={dna.personality}
+                formatValue={(value) => traitNames[value]}
+                onChange={(personality) => set({ personality })}
+              />
+              {longField(
+                'writing_style',
+                'Your style in your own words',
+                undefined,
+                'Short sentences. I talk like I would to a friend, and I admit mistakes.',
+              )}
+            </Section>
+
+            <Section id="goals" title="What you want">
+              <MultiChoice
+                label="Goals"
+                hint="(the first one counts most)"
+                values={contentGoals}
+                selected={dna.content_goals}
+                formatValue={(value) => goalNames[value]}
+                onChange={(content_goals) => set({ content_goals })}
+              />
+            </Section>
+
+            <Section id="examples" title="Examples of your words">
+              <Field
+                label="Hooks you like"
+                hint={`One per line, up to ${dnaMax.hooks}. The AI learns the style and never copies them.`}
+                error={errors.example_content}
+              >
+                {(control) => (
+                  <textarea
+                    {...control}
+                    rows={4}
+                    value={hooks.join('\n')}
+                    placeholder="I spent ₹900 on this whole trip."
+                    onChange={(event) =>
+                      set({
+                        example_content: {
+                          scripts,
+                          hooks: event.target.value
+                            .split('\n')
+                            .slice(0, dnaMax.hooks)
+                            .map((item) => item.slice(0, dnaMax.hook)),
+                        },
+                      })
+                    }
+                    className={textArea}
+                  />
+                )}
+              </Field>
+              {Array.from(
+                { length: Math.min(dnaMax.scripts, scripts.length + 1) },
+                (_, index) => (
+                  <Field
+                    key={index}
+                    label={
+                      index === 0 ? 'A script you wrote' : `Script ${index + 1}`
+                    }
+                    optional
+                    hint={
+                      index === 0
+                        ? 'The first lines are used as an example of how you write.'
+                        : undefined
+                    }
+                    count={{
+                      length: scripts[index]?.length ?? 0,
+                      max: dnaMax.script,
+                    }}
+                  >
+                    {(control) => (
+                      <textarea
+                        {...control}
+                        rows={index < scripts.length ? 5 : 2}
+                        value={scripts[index] ?? ''}
+                        maxLength={dnaMax.script}
+                        onChange={(event) => {
+                          const next = [...scripts];
+                          next[index] = event.target.value;
+                          set({
+                            example_content: {
+                              hooks,
+                              // An emptied last one makes room again.
+                              scripts:
+                                next[next.length - 1] === ''
+                                  ? next.slice(0, -1)
+                                  : next,
+                            },
+                          });
+                        }}
+                        className={textArea}
+                      />
+                    )}
+                  </Field>
+                ),
+              )}
+              {tagField(
+                'common_phrases',
+                'Phrases you use a lot',
+                'Sach batau toh',
+              )}
+              {tagField(
+                'words_to_avoid',
+                'Words you never want to see',
+                'Hack, insane',
+              )}
+            </Section>
+
+            {isDirty || isPending || failure ? (
+              <div className="sticky bottom-3 z-20 rounded-lg border border-white/15 bg-surface-elevated px-4 py-3 shadow-panel">
+                {failure ? (
+                  <p role="alert" className="mb-2 text-sm text-amber">
+                    {failure}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <p role="status" className="mr-auto text-sm text-secondary">
+                    {isPending ? 'Saving…' : 'You have unsaved changes.'}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => {
+                      setEdited(null);
+                      setErrors({});
+                      setFailure('');
+                    }}
+                    className={quietButton}
+                  >
+                    Discard
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isPending || !isDirty}
+                    className={primaryButton}
+                  >
+                    Save changes
+                  </button>
+                </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
+          </fieldset>
         </form>
       </div>
 
-      <section
-        id="my-voice"
-        aria-labelledby="my-voice-title"
-        className="mt-12 scroll-mt-20 border-t border-white/10 pt-7 lg:ml-64"
-      >
-        <h2 id="my-voice-title" className={`${sectionTitle} mb-4`}>
-          My Voice
-        </h2>
-        <VoicePanel />
-      </section>
+      {/* A voice is learned from one person's own scripts, so it isn't shared. */}
+      {teamId ? null : (
+        <section
+          id="my-voice"
+          aria-labelledby="my-voice-title"
+          className="mt-12 scroll-mt-20 border-t border-white/10 pt-7 lg:ml-64"
+        >
+          <h2 id="my-voice-title" className={`${sectionTitle} mb-4`}>
+            My Voice
+          </h2>
+          <VoicePanel />
+        </section>
+      )}
     </div>
   );
 }

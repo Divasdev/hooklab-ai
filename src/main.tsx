@@ -8,7 +8,7 @@ import {
   RouteErrorBoundary,
   ScrollToTop,
 } from './components/RouteHelpers';
-import { isAppPath, isAuthPath } from './config/routes';
+import { isAppPath, isAuthPath, isLinkPath } from './config/routes';
 import { PublicRoutes } from './pages/PublicRoutes';
 import { AuthProvider } from './providers/AuthProvider';
 import { publicAddress } from './utils/analytics';
@@ -18,6 +18,8 @@ import './index.css';
 // The app and the smaller pages load on demand so the home page stays light.
 const App = lazyPage(() => import('./App'));
 const AuthPage = lazyPage(() => import('./pages/auth'));
+const Join = lazyPage(() => import('./pages/Join'));
+const Review = lazyPage(() => import('./pages/Review'));
 const Legal = lazyPage(() => import('./pages/Legal'));
 const NichePage = lazyPage(() => import('./pages/NichePage'));
 const NotFound = lazyPage(() => import('./pages/NotFound'));
@@ -26,6 +28,9 @@ const preloadPage = (pathname: string): Promise<void> => {
   if (pathname === '/') return Promise.resolve();
   if (isAppPath(pathname)) return App.preload();
   if (isAuthPath(pathname)) return AuthPage.preload();
+  if (isLinkPath(pathname)) {
+    return (pathname.startsWith('/join') ? Join : Review).preload();
+  }
   if (/^\/(privacy|terms)\/?$/.test(pathname)) return Legal.preload();
   if (pathname.startsWith('/for/')) return NichePage.preload();
   return NotFound.preload();
@@ -59,6 +64,8 @@ const start = (): void => {
               <PublicRoutes
                 App={App}
                 AuthPage={AuthPage}
+                Join={Join}
+                Review={Review}
                 Legal={Legal}
                 NichePage={NichePage}
                 NotFound={NotFound}

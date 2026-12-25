@@ -12,6 +12,9 @@ interface PublicRoutesProps {
   /** Left out when pages are rendered at build time. */
   App?: ComponentType;
   AuthPage?: ComponentType<{ kind: AuthPageKind }>;
+  /** Pages behind a link with a secret in it. */
+  Join?: ComponentType;
+  Review?: ComponentType;
 }
 
 /**
@@ -24,6 +27,8 @@ export function PublicRoutes({
   NotFound,
   App,
   AuthPage,
+  Join,
+  Review,
 }: PublicRoutesProps) {
   return (
     <Routes>
@@ -55,6 +60,8 @@ export function PublicRoutes({
           />
         </>
       ) : null}
+      {Join ? <Route path="/join" element={<Join />} /> : null}
+      {Review ? <Route path="/review" element={<Review />} /> : null}
       <Route path="/for/:slug" element={<NichePage />} />
       <Route path="/privacy" element={<Legal kind="privacy" />} />
       <Route path="/terms" element={<Legal kind="terms" />} />

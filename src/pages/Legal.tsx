@@ -17,7 +17,7 @@ interface Section {
   body: ReactNode;
 }
 
-const lastUpdated = '22 December 2026';
+const lastUpdated = '25 December 2026';
 
 const contact: ReactNode = site.contactEmail ? (
   <>
@@ -40,13 +40,23 @@ const accountSections: Section[] = [
     body: (
       <>
         Your email address and name, your picture if you add one, your Creator
-        DNA, projects with their notes and hooks, saved hooks, settings, and
-        your history: the scripts you ran and the hooks you got, up to the
-        newest 500 runs. A password is kept only in scrambled (hashed) form, and
-        if you sign in with Google we receive your name, email address and
-        picture link from Google. All of this is held for us by Supabase, which
-        runs our database and sign-in. Each account can only read its own
-        records.
+        DNA, projects with their notes and hooks, the ideas you save, the
+        scripts you write with up to 50 earlier versions of each, how you plan
+        to film them and your notes on takes, the videos in your plan with their
+        days and notes, titles, captions and slides for your posts with any
+        transcript you paste for them, your research notes with links and texts
+        from sources, saved hooks, settings (with a time zone if you choose
+        one), the description of how you talk from My Voice if you switch that
+        on (never the scripts you pasted for it), the videos you posted with
+        their numbers if you choose to keep those in your account, and your
+        history: what you ran and the hooks you got, up to the newest 500 runs.
+        If you use Brand deals, also the deals you note with their briefs,
+        contacts, amounts and payment dates, and your media kit. A password is
+        kept only in scrambled (hashed) form, and if you sign in with Google we
+        receive your name, email address and picture link from Google. All of
+        this is held for us by Supabase, which runs our database and sign-in.
+        Each account can only read its own records, and those of a team it has
+        joined.
       </>
     ),
   },
@@ -57,7 +67,8 @@ const accountSections: Section[] = [
         Your answers in Creator DNA about your topics, viewers and way of
         talking, with up to five example lines, are sent with your requests so
         the result sounds like you. Your name, email address, bio and picture
-        are never sent.
+        are never sent. Neither are your brand deals: only what you put into a
+        project yourself, such as part of a brief, is read by the AI there.
       </>
     ),
   },
@@ -66,13 +77,42 @@ const accountSections: Section[] = [
     body: (
       <>
         In Settings you can stop saving history, clear it, and download
-        everything in one file. You can delete projects and saved hooks at any
-        time. To have the whole account removed, contact us. Work you did before
-        signing in is copied to your account only if you choose to import it.
-        Ideas, chats in Ask, the weekly plan, results, My Voice, unfinished
-        drafts and your Pro key are not in your account; they stay in the
-        browser where you made them. The browser also keeps your sign-in until
-        you sign out.
+        everything in one file. You can delete projects, scripts, ideas and
+        saved hooks at any time, and take videos out of your plan. Deleting a
+        project keeps its scripts and planned videos until you delete those too.
+        Filming notes and post texts go together with their script, and research
+        notes with the project or script they belong to. You can delete brand
+        deals with everything in them. A media kit leaves HookLab only as a file
+        you save or print. To have the whole account removed, contact us. Work
+        you did before signing in is copied to your account only if you choose
+        to import it. Suggestions you haven't saved, a week you haven't added to
+        your plan, chats in Ask, unfinished drafts and your Pro key are not in
+        your account; they stay in the browser where you made them. So does My
+        Voice, unless you choose to keep it in your account; switching that off
+        deletes the copy. The results of your posted videos stay in the browser
+        too, until you say they may be kept in your account. You can move them
+        back in Settings, which deletes them from our database. The browser also
+        keeps your sign-in until you sign out.
+      </>
+    ),
+  },
+  {
+    heading: 'With a team: who sees what',
+    body: (
+      <>
+        Joining a team shares nothing by itself. What you make while the team's
+        workspace is open, and a project you copy or move there, belongs to the
+        team, and everyone in it can read it. It stays when you leave. The team
+        also sees your display name and what you did there, and its admins see
+        your email address. Brand deals of a team are seen by everyone in it,
+        their fees and payments only by its admins and owner. My Voice, results,
+        history and your subscription are never shared. When you invite someone,
+        we store their email address with the invitation, and if this site sends
+        email, Resend delivers it for us. A client link lets anyone who has it
+        read what it was made for, until it runs out or someone turns it off.
+        The name, comments and answers a client leaves there are stored for the
+        team. If you delete your account, what you made in a team stays there
+        without your name.
       </>
     ),
   },
@@ -86,7 +126,7 @@ const privacy: Section[] = [
         HookLab.AI works without an account, and then we do not store the
         scripts, ideas, questions or hooks you type or get.{' '}
         {accountsAvailable
-          ? 'If you create an account, your projects, saved hooks, history and Creator DNA are stored in our database so you can open them on any device. '
+          ? 'If you create an account, your projects, scripts, saved ideas and hooks, history and Creator DNA are stored in our database so you can open them on any device. '
           : ''}
         We do not sell data about you.
       </>
@@ -96,13 +136,30 @@ const privacy: Section[] = [
     heading: 'What you type',
     body: (
       <>
-        When you ask for ideas, hooks, an answer, a weekly plan or a rewrite,
-        your text is sent to our server and passed to an AI provider to produce
-        the result. At the moment that is Google, with its Gemini model. Your
-        answers to the setup questions (what you make, where you post, your
-        language and goal) are sent along, so the result fits you. This step
-        does not save your text or write it to logs. The provider processes it
-        under its own terms. Don't paste anything confidential.
+        When you ask for ideas, hooks, a script, shots, post texts, an answer,
+        new videos for your week or a rewrite, your text is sent to our server
+        and passed to an AI provider to produce the result. At the moment that
+        is Google, with its Gemini model. Your answers to the setup questions
+        (what you make, where you post, your language and goal) are sent along,
+        so the result fits you. For new videos in your week, that includes your
+        goals, your filming time and the titles you have planned. In Ask you can
+        pick one project, script or topic to talk about. Then its texts, notes
+        and sources and the days in your plan are sent with your question, and
+        the page lists them before you ask. Check facts sends the script with
+        its details, notes and sources. This step does not save your text or
+        write it to logs. The provider processes it under its own terms. Don't
+        paste anything confidential.
+      </>
+    ),
+  },
+  {
+    heading: 'Web pages you name',
+    body: (
+      <>
+        A link in your research notes is only opened if this site offers to read
+        pages and you ask for it. Then our server opens that one address, once.
+        The other site sees our server and not you, and the text goes to your
+        notes without being kept on our server.
       </>
     ),
   },
@@ -113,8 +170,13 @@ const privacy: Section[] = [
       <>
         With Pro, the scripts you paste for My Voice are sent once, to learn
         from. After that a short description of how you write, and up to five
-        hooks you marked as working, are sent with your requests. On the free
-        plan neither leaves your browser.
+        hooks that worked and a few short lines about why, such as "question
+        openings did well: 3 of 4", are sent with your requests. On the free
+        plan these are not sent. If you ask for next steps for your week, on
+        either plan, the lines of that review and what is known about the videos
+        in them (title, first line, platform, day, length and numbers) are sent
+        for that one answer. A results file you import is read in your browser
+        and is not uploaded.
       </>
     ),
   },
@@ -124,11 +186,14 @@ const privacy: Section[] = [
       : 'What stays on your device',
     body: (
       <>
-        Your profile, ideas, chat, weekly plan, results, saved hooks, history,
-        unfinished draft, voice, theme choice and Pro key are kept in your
-        browser's local storage. Clearing your browser data removes them. On the
-        You page you can save them to a file or delete them all. The backup file
-        does not contain your Pro key.
+        Your profile, ideas, scripts with their earlier versions and filming
+        notes, plan, post texts, research notes, chat, posted videos with their
+        numbers, saved hooks, history, unfinished draft, voice, theme choice and
+        Pro key are kept in your browser's local storage. Clearing your browser
+        data removes them. On the You page you can save them to a file or delete
+        them all. The backup file does not contain your Pro key. A photo or
+        video you try behind the on-screen text is only shown in that tab. It is
+        never uploaded or saved.
       </>
     ),
   },
@@ -141,7 +206,9 @@ const privacy: Section[] = [
         who you are. The server keeps the count against a scrambled (hashed)
         version of that number, and a second count against a scrambled version
         of your internet address, so that one connection cannot use up the free
-        plan for everyone. These counts expire within two days.
+        plan for everyone. When you are signed in, a scrambled version of your
+        account number is counted too, so your allowance is the same on all your
+        devices. These counts expire within two days.
       </>
     ),
   },
@@ -164,9 +231,14 @@ const privacy: Section[] = [
     body: (
       <>
         If you join the Pro waitlist we store the email address you give us,
-        only to tell you when Pro is available. If you buy Pro, the payment is
-        handled by the payment provider shown at checkout; we do not see or
-        store your card details.
+        only to tell you when Pro is available. If you subscribe to Pro, you pay
+        on a page of Razorpay, which handles the payment and has its own privacy
+        policy. We never see or store your card or UPI details. We keep which
+        plan you have, the amount, date and number of each payment, and
+        Razorpay's number for you, so your account gets what you paid for.
+        Razorpay emails you about payments. If your account is deleted, the
+        payment records stay without your name, because the law can require us
+        to keep them.
       </>
     ),
   },
@@ -224,8 +296,25 @@ const terms: Section[] = [
             <>
               An account is free and for one person. Keep your password to
               yourself, and tell us if someone else gets in. What you store in
-              it stays yours. We may close accounts that are used to break these
-              terms or to harm the service.
+              it stays yours. What you make in a team's workspace is for the
+              team to use, and its owner decides about it; agree among
+              yourselves who holds the rights. We may close accounts that are
+              used to break these terms or to harm the service.
+            </>
+          ),
+        },
+      ]
+    : []),
+  ...(accountsAvailable
+    ? [
+        {
+          heading: 'Brand deals',
+          body: (
+            <>
+              Brand deals are your own notes. We are not part of any deal: we
+              don't contact brands, send invoices, collect or pay out money, or
+              check contracts, and the amounts and totals shown are only what
+              you typed. Note only the details of contacts you may keep.
             </>
           ),
         },
@@ -250,8 +339,9 @@ const terms: Section[] = [
       <>
         The free plan allows {planLimits.free.ideas} idea sets,{' '}
         {planLimits.free.generate} cuts, {planLimits.free.ask} questions,{' '}
-        {planLimits.free.rewrite} rewrites and {planLimits.free.expand} script
-        outlines per visitor per day. These limits may change. Automated or bulk
+        {planLimits.free.rewrite} rewrites and {planLimits.free.expand} scripts
+        or outlines per visitor per day. Changing one scene or replacing one
+        idea counts as a rewrite. These limits may change. Automated or bulk
         use, or attempts to get around the limits, are not allowed.
       </>
     ),
@@ -260,10 +350,16 @@ const terms: Section[] = [
     heading: 'Pro',
     body: (
       <>
-        Pro raises the daily limits and adds My Voice and the weekly plan for
-        the period you paid for. It is unlocked with a key. A key is for one
-        person. Keys that are shared publicly or abused may be cancelled. If Pro
-        does not work for you and we cannot fix it, contact us about a refund.
+        Pro raises the daily limits and adds My Voice and new ideas for the free
+        places in your week, for the period you paid for. It comes with a
+        subscription or with a Pro key. A subscription belongs to your account
+        and renews by itself, at the price shown when you started it, until you
+        cancel it under Settings. After you cancel, no more payments are taken
+        and Pro stays on until the end of the period you paid for. When a
+        renewal fails, Pro may stay on for a few days while the payment is tried
+        again. A key is for one person. Keys that are shared publicly or abused
+        may be cancelled. If Pro does not work for you and we cannot fix it,
+        contact us about a refund.
       </>
     ),
   },
