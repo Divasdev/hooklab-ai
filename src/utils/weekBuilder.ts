@@ -75,8 +75,6 @@ const parseWishes = (value: unknown): WeekWishes => {
   };
 };
 
-export const usualWishes = parseWishes(null);
-
 // --- What there is to plan ----------------------------------------------------
 
 /** Rough, like the other filming times; see effortMinutes. */

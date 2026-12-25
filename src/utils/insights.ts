@@ -326,7 +326,6 @@ export const compareGroups = (
 // --- Two periods -----------------------------------------------------------------------------
 
 export const periods = [28, 90] as const;
-export type Period = (typeof periods)[number];
 
 export interface PeriodSummary {
   from: string;

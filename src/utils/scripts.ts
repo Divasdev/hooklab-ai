@@ -13,7 +13,6 @@ import {
   scriptLimits,
   scriptStatuses,
   versionReasons,
-  type NewScript,
   type Scene,
   type SceneDraft,
   type ScenePart,
@@ -374,12 +373,6 @@ export const titleForScript = (brief: ScriptBrief): string => {
     ? line || 'Untitled script'
     : `${line.slice(0, 79)}…`;
 };
-
-export const toNewScript = (
-  content: Omit<ScriptContent, 'status'>,
-  clientId: string,
-  projectId: string | null,
-): NewScript => ({ ...content, status: 'draft', clientId, projectId });
 
 // --- Taking it elsewhere ----------------------------------------------------------
 
