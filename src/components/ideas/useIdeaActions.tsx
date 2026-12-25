@@ -169,7 +169,7 @@ export const useIdeaActions = (
       ),
     toggleSaved: (idea) => {
       const kept = saved.find(idea);
-      if (kept) saved.remove(kept);
+      if (kept) void saved.remove(kept);
       else void saved.save(idea);
     },
     startOwn: () => setEditing('new'),

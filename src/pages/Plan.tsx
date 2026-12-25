@@ -578,7 +578,7 @@ export function PlanPage({ active, onCreate, onScript }: PlanProps) {
           today={today}
           work={actions.work}
           onClose={closeEntry}
-          onDelete={found && (() => calendar.remove(kept))}
+          onDelete={found && (() => void calendar.remove(kept))}
           onSave={(entry, change) => {
             if (found) actions.save(entry, change);
             else addEntry({ ...entry, ...change });

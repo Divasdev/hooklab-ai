@@ -33,7 +33,7 @@ export interface Calendar {
   /** These say what went wrong themselves. False means nothing was changed. */
   add: (entry: PlanEntry) => Promise<boolean>;
   change: (id: string, change: EntryChange) => Promise<boolean>;
-  remove: (entry: PlanEntry) => void;
+  remove: (entry: PlanEntry) => Promise<boolean>;
   /**
    * Adds and changes several at once, for the week planner. Throws when it
    * breaks off; asking again finishes it and adds nothing twice.
@@ -155,15 +155,16 @@ export function useCalendar(): Calendar {
   );
 
   const remove = useCallback(
-    (entry: PlanEntry): void => {
-      void run(without(entry.id), withEntry(entry), () =>
+    async (entry: PlanEntry): Promise<boolean> => {
+      const done = await run(without(entry.id), withEntry(entry), () =>
         storage.remove(entry.id),
-      ).then((done) => {
-        if (!done) return;
+      );
+      if (done) {
         showToast(`"${entry.title}" was removed.`, {
           action: { label: 'Undo', run: () => void add(entry) },
         });
-      });
+      }
+      return done;
     },
     [run, storage, add],
   );

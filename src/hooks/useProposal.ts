@@ -171,7 +171,7 @@ export function useProposal(): ProposalActions {
         const back = proposal.undo;
         if (back?.kind === 'idea') {
           const idea = ideas.ideas.find(({ id }) => id === back.ideaId);
-          if (idea) ideas.remove(idea);
+          if (idea && !(await ideas.remove(idea))) throw new Refusal(notSaved);
         } else if (back?.kind === 'scene' && proposal.kind === 'scene') {
           const { scriptId, sceneId, draft } = proposal;
           await putScene(scriptId, sceneId, (scene) => {
@@ -184,7 +184,9 @@ export function useProposal(): ProposalActions {
           });
         } else if (back?.kind === 'plan') {
           const entry = calendar.entries.find(({ id }) => id === back.entryId);
-          if (entry) calendar.remove(entry);
+          if (entry && !(await calendar.remove(entry))) {
+            throw new Refusal(notSaved);
+          }
         } else if (back?.kind === 'move' && proposal.kind === 'move') {
           const isMoved = await calendar.change(proposal.entryId, back.before);
           if (!isMoved) throw new Refusal(notSaved);

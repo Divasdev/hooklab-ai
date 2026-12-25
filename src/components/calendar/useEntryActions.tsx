@@ -278,7 +278,7 @@ export const useEntryActions = (
         label: 'Delete',
         Icon: Trash2,
         tone: 'danger' as const,
-        onSelect: () => calendar.remove(entry),
+        onSelect: () => void calendar.remove(entry),
       },
     ];
   };

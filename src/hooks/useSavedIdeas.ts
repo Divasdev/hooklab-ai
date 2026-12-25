@@ -35,7 +35,7 @@ export interface SavedIdeas {
   /** Saves a new idea, or this newer text of a saved one. False if refused. */
   save: (idea: KnownIdea, project?: ProjectChoice) => Promise<boolean>;
   /** Takes an idea off the list, with a way back. */
-  remove: (idea: SavedIdea) => void;
+  remove: (idea: SavedIdea) => Promise<boolean>;
 }
 
 const findIn =
@@ -146,22 +146,21 @@ export function useSavedIdeas(): SavedIdeas {
   );
 
   const remove = useCallback(
-    (idea: SavedIdea): void => {
+    async (idea: SavedIdea): Promise<boolean> => {
       const again = (ideas: SavedIdea[]): SavedIdea[] => put(ideas, idea);
-      void change(without(idea), again, () => removeIdea(idea.id, teamId)).then(
-        (done) => {
-          if (!done) return;
-          showToast('Idea removed.', {
-            action: {
-              label: 'Undo',
-              run: () =>
-                void change(again, without(idea), () =>
-                  addIdeas([idea], teamId),
-                ),
-            },
-          });
-        },
+      const done = await change(without(idea), again, () =>
+        removeIdea(idea.id, teamId),
       );
+      if (done) {
+        showToast('Idea removed.', {
+          action: {
+            label: 'Undo',
+            run: () =>
+              void change(again, without(idea), () => addIdeas([idea], teamId)),
+          },
+        });
+      }
+      return done;
     },
     [change, teamId],
   );
