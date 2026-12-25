@@ -5,7 +5,7 @@
  * quota. They last as long as this process and are never written to a file.
  */
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +40,28 @@ const ownCache = () => {
   const folder = mkdtempSync(join(tmpdir(), 'hooklab-vite-'));
   process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
   return folder;
+};
+
+/**
+ * With an empty cache the first visitor waits until every package and page is
+ * built. That is part of starting, not of what a test measures, so it is done
+ * before the site says it is ready.
+ */
+const buildPages = async (vite) => {
+  const pages = readdirSync(join(root, 'src/pages'))
+    .filter((name) => name.endsWith('.tsx'))
+    .map((name) => `/src/pages/${name}`);
+  await Promise.all(
+    ['/src/main.tsx', ...pages].map((path) => vite.warmupRequest(path)),
+  );
+  await vite.waitForRequestsIdle();
+  const { depsOptimizer } = vite.environments.client;
+  await depsOptimizer?.scanProcessing;
+  await Promise.all(
+    Object.values(depsOptimizer?.metadata.depInfoList ?? {}).map(
+      ({ processing }) => processing,
+    ),
+  );
 };
 
 /** A strip on every page, so a sample is never mistaken for the real thing. */
@@ -104,6 +126,7 @@ export const startSite = async ({
   await vite.listen();
   // Ready means ready: stopping during this first scan prints a scary error.
   if (live) await vite.environments.client.depsOptimizer?.scanProcessing;
+  else await buildPages(vite);
   const url = `http://127.0.0.1:${vite.httpServer.address().port}`;
   if (payments) payments.webhookUrl = `${url}/api/billing-webhook`;
   if (post) Object.assign(process.env, post.settings(url));
