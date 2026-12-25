@@ -46,8 +46,9 @@ try {
     const module = await import(url.href).catch((error) => {
       assert.fail(`api/${file} fails to load in production: ${error.message}`);
     });
+    // The payment webhook needs the raw bytes, so it exports its method instead.
     assert.equal(
-      typeof module.default,
+      typeof (file === 'billing-webhook.ts' ? module.POST : module.default),
       'function',
       `api/${file} default export`,
     );
