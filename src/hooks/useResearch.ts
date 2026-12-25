@@ -49,7 +49,8 @@ export interface Research {
   retry: () => void;
   /** These say what went wrong themselves. False means nothing was changed. */
   add: (source: ResearchSource) => Promise<boolean>;
-  change: (source: ResearchSource) => Promise<boolean>;
+  /** `seen` is the source as it was when the change began. */
+  change: (source: ResearchSource, seen: ResearchSource) => Promise<boolean>;
   /** Takes it off the list, with a way back. */
   remove: (source: ResearchSource) => void;
 }
@@ -112,14 +113,21 @@ export function useResearch(places: ResearchPlace[]): Research {
   );
 
   const change = useCallback(
-    (source: ResearchSource) => {
+    (source: ResearchSource, seen: ResearchSource) => {
       const before = client
         .getQueryData<ResearchSource[]>(keyFor(userId))
         ?.find(({ id }) => id === source.id);
       return run(
         withSource(source),
         before ? withSource(before) : (sources) => sources,
-        () => storage.change(source),
+        async () => {
+          const stored = await storage.change(source, seen);
+          if (stored.text !== source.text && getWorkspaceId() === userId) {
+            showToast(
+              'This text was changed somewhere else, too. Both versions are kept.',
+            );
+          }
+        },
       );
     },
     [run, storage, client, keyFor, userId],

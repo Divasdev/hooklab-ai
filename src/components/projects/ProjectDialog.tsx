@@ -49,6 +49,7 @@ export default function ProjectDialog({
     notes: project?.notes ?? '',
     ...initial,
   }));
+  const [opened] = useState(fields);
   const [errors, setErrors] = useState<FormErrors<ProjectFields>>({});
   const saving = create.isPending || update.isPending;
   const failure = create.error ?? update.error;
@@ -67,8 +68,14 @@ export default function ProjectDialog({
       return;
     }
     if (project) {
+      // Only what was changed here, so what others changed meanwhile stays.
+      const change = Object.fromEntries(
+        Object.entries(checked.fields).filter(
+          ([name, value]) => value !== opened[name as keyof ProjectFields],
+        ),
+      );
       update.mutate(
-        { id: project.id, change: checked.fields },
+        { id: project.id, change, seen: opened },
         { onSuccess: onSaved },
       );
     } else {

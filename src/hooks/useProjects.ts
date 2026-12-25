@@ -19,6 +19,7 @@ import type {
   NewProjectHook,
   Project,
   ProjectChange,
+  ProjectTexts,
   ProjectFields,
 } from '../types/projects';
 import { useTeamCreator, useTeamId, useWorkspaceId } from './useAccountData';
@@ -112,8 +113,15 @@ export const useProjectActions = () => {
       },
     }),
     update: useMutation({
-      mutationFn: ({ id, change }: { id: string; change: ProjectChange }) =>
-        updateProject(id, change),
+      mutationFn: ({
+        id,
+        change,
+        seen,
+      }: {
+        id: string;
+        change: ProjectChange;
+        seen?: ProjectTexts;
+      }) => updateProject(id, change, seen),
       onSuccess: (project) => {
         show(project);
         void refresh();

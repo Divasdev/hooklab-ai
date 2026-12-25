@@ -212,6 +212,25 @@ const together = async () => {
   await tasks.getByText('Write the script').waitFor();
   await tasks.getByRole('link', { name: 'Nine bowls' }).click();
   await ravi.heading('Nine bowls').waitFor();
+
+  // Both write in the notes before either has seen the other's words.
+  const notesOf = async () =>
+    (await query(`select notes from projects where title = 'Nine bowls'`))[0]
+      .notes;
+  await ravi.box(/^Notes/).fill('Bring the wheel');
+  await ravi.box(/^Notes/).blur();
+  await eventually(async () =>
+    assert.equal(await notesOf(), 'Bring the wheel'),
+  );
+  await asha.box(/^Notes/).fill('Ask for clay');
+  await asha.box(/^Notes/).blur();
+  await asha.toast(/^This text was changed somewhere else, too/);
+  assert.equal(
+    await asha.box(/^Notes/).inputValue(),
+    'Bring the wheel\nAsk for clay',
+  );
+  assert.equal(await notesOf(), 'Bring the wheel\nAsk for clay');
+
   const [{ team_id: team, id: project }] = await query(
     `select team_id, id from projects where title = 'Nine bowls'`,
   );

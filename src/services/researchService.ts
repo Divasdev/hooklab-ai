@@ -7,7 +7,7 @@ import type {
 import { researchLimits } from '../types/research';
 import { getWorkspaceId } from '../lib/accountScope';
 import { applyUsage } from '../utils/account';
-import { parseSource } from '../utils/research';
+import { mergeSource, parseSource } from '../utils/research';
 import {
   HookLabApiError,
   isRecord,
@@ -35,7 +35,14 @@ export interface ResearchStorage {
   topics: () => Promise<string[]>;
   /** How many were new. One that is there already stays as it is. */
   add: (sources: ResearchSource[]) => Promise<number>;
-  change: (source: ResearchSource) => Promise<void>;
+  /**
+   * `seen` is the source as it was when its writer began: what others changed
+   * since then stays. Gives back what is stored now.
+   */
+  change: (
+    source: ResearchSource,
+    seen: ResearchSource,
+  ) => Promise<ResearchSource>;
   remove: (id: string) => Promise<void>;
 }
 
@@ -126,16 +133,28 @@ const openStorage = (team: Workspace): ResearchStorage => ({
     return data.length;
   },
 
-  change: async (source) => {
-    await askCloud((cloud) =>
-      inWorkspace(
-        cloud.from('research_sources').update(toColumns(source)),
-        team,
-      )
-        .eq('client_id', source.id)
-        .select('id')
-        .single(),
-    );
+  change: async (source, seen) => {
+    for (let tries = 0; tries < 5; tries += 1) {
+      const { data: row } = await askCloud((cloud) =>
+        inWorkspace(cloud.from('research_sources').select('*'), team)
+          .eq('client_id', source.id)
+          .single(),
+      );
+      const [found = seen] = toSource(row);
+      const merged = mergeSource(seen, source, found);
+      const { data } = await askCloud((cloud) =>
+        inWorkspace(
+          cloud.from('research_sources').update(toColumns(merged)),
+          team,
+        )
+          .eq('client_id', source.id)
+          // Nobody can slip in between looking and storing.
+          .eq('updated_at', row.updated_at)
+          .select('id'),
+      );
+      if (data.length > 0) return merged;
+    }
+    throw new CloudError('missing');
   },
 
   remove: async (id) => {

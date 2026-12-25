@@ -46,19 +46,25 @@ interface SourceFormProps {
   /** Starts as this kind, such as text for a link that has none yet. */
   startAs?: SourceKind;
   /** False means it wasn't saved, and the form stays. */
-  onSave: (source: ResearchSource) => Promise<boolean>;
+  onSave: (
+    source: ResearchSource,
+    /** What was changed, as it was when the form opened. */
+    seen: ResearchSource,
+  ) => Promise<boolean>;
   onClose: () => void;
 }
 
 /** Adds or changes a note, a text from a source, or a link. */
 export function SourceForm({
   place,
-  source,
+  source: current,
   startAs,
   onSave,
   onClose,
 }: SourceFormProps) {
   const { status } = useAccount();
+  // A newer one may arrive while someone types here. Storing it brings both together.
+  const [source] = useState(current);
   const canRead = useCanRead();
   const [kind, setKind] = useState<SourceKind>(
     startAs ?? source?.kind ?? 'excerpt',
@@ -151,9 +157,10 @@ export function SourceForm({
         : newSource(place, fields);
     setSaving(true);
     // A page read for an existing link takes the place of that link.
-    const isSaved = await onSave(
-      source ? { ...fresh, id: source.id, place: source.place } : fresh,
-    );
+    const next = source
+      ? { ...fresh, id: source.id, place: source.place }
+      : fresh;
+    const isSaved = await onSave(next, source ?? next);
     if (!alive.current) return;
     setSaving(false);
     if (isSaved) onClose();

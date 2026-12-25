@@ -14,11 +14,12 @@ import { platforms } from '../types/hooks';
 import type { MediaKit } from '../types/mediaKit';
 import { NewerVersion, type Stored } from '../utils/documentSession';
 import { parseMediaKit } from '../utils/mediaKit';
-import { askCloud } from './cloud';
+import { askCloud, CloudError } from './cloud';
 import {
   expectRemoved,
   inWorkspace,
   ownedBy,
+  storeTexts,
   type Workspace,
 } from './workspace';
 
@@ -35,6 +36,8 @@ export interface DealStorage<T> {
   add: (item: T) => Promise<void>;
   /** Changes what is named and nothing else, so two devices can differ. */
   change: (id: string, change: Partial<T>) => Promise<void>;
+  /** For a longer text: what others wrote in it since `seen` stays, too. */
+  write: (id: string, text: Partial<T>, seen: Partial<T>) => Promise<T>;
   remove: (id: string) => Promise<void>;
 }
 
@@ -93,6 +96,32 @@ const keepIn = <T extends { id: string }, Name extends DealTable>(
           .select(id)
           .single(),
       );
+    },
+    write: async (itemId, text, seen) => {
+      const row = await storeTexts<Row<'deal_payments'>>(
+        write(text) as Record<string, string>,
+        write(seen) as Record<string, string>,
+        async () =>
+          (
+            await askCloud((cloud) =>
+              cloud.from(table).select('*').eq(id, itemId).single(),
+            )
+          ).data,
+        async (merged, at) =>
+          (
+            await askCloud((cloud) =>
+              cloud
+                .from(table)
+                .update(merged as never)
+                .eq(id, itemId)
+                .eq('updated_at', at)
+                .select(),
+            )
+          ).data,
+      );
+      const item = read(row);
+      if (!item) throw new CloudError('missing');
+      return item;
     },
     remove: async (itemId) => {
       const { data } = await askCloud((cloud) =>

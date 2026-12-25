@@ -248,7 +248,10 @@ let guestScript;
     1,
   );
   await failsAs(
-    guestResearch.change(note(place, 'x', { id: 'gone' })),
+    guestResearch.change(
+      note(place, 'x', { id: 'gone' }),
+      note(place, 'y', { id: 'gone' }),
+    ),
     'missing',
   );
   await failsAs(
@@ -308,15 +311,18 @@ const page = readPage(inProject, 'Entry is 200 rupees for visitors.');
   assert.equal((await cloudResearch.list(inScript)).length, 1);
 
   // Another title is fine; other words make it the creator's own paste.
-  await cloudResearch.change({ ...stored, title: 'Fort office, prices' });
+  await cloudResearch.change(
+    { ...stored, title: 'Fort office, prices' },
+    stored,
+  );
   assert.ok((await cloudResearch.list(inProject))[0].read);
-  await cloudResearch.change({ ...stored, text: 'Entry is free.' });
+  await cloudResearch.change({ ...stored, text: 'Entry is free.' }, stored);
   assert.equal(
     (await cloudResearch.list(inProject))[0].read,
     null,
     'Also when the browser still claims it was read',
   );
-  await cloudResearch.change(stored);
+  await cloudResearch.change(stored, { ...stored, text: 'Entry is free.' });
   assert.equal(
     (await cloudResearch.list(inProject))[0].read,
     null,
@@ -324,7 +330,7 @@ const page = readPage(inProject, 'Entry is 200 rupees for visitors.');
   );
   await cloudResearch.remove(mine.id);
   assert.equal((await cloudResearch.list(inScript)).length, 0);
-  await failsAs(cloudResearch.change(mine), 'missing');
+  await failsAs(cloudResearch.change(mine, mine), 'missing');
 }
 
 // --- The rules of the table itself -------------------------------------------------------------
@@ -511,7 +517,7 @@ await become(ravi, 'ravi@example.com');
   assert.deepEqual(await cloudResearch.listAll(), []);
   await failsAs(cloudResearch.add([note(inProject, 'x')]), 'missing');
   await failsAs(cloudResearch.add([note(inScript, 'x')]), 'missing');
-  await failsAs(cloudResearch.change(page), 'missing');
+  await failsAs(cloudResearch.change(page, page), 'missing');
   await cloudResearch.remove(page.id);
   assert.equal(await app.loadVoiceCopy(ravi), null);
   assert.equal(await app.loadVoiceCopy(asha), null, 'Not with her id either');

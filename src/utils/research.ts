@@ -10,6 +10,7 @@ import {
   type SourceKind,
 } from '../types/research';
 import { fromDay, isDay, toDay } from './dates';
+import { mergeChanges, mergeText } from './mergeChanges';
 import { createId } from './localStore';
 
 /** Research notes without a screen: reading what is stored, and what is sent. */
@@ -143,6 +144,27 @@ export const changeSource = (
       ? source.read
       : null,
 });
+
+/**
+ * One change to a source on top of another one, made meanwhile. Of a text both
+ * versions stay; it only counts as read while it is what was read.
+ */
+export const mergeSource = (
+  seen: ResearchSource,
+  mine: ResearchSource,
+  theirs: ResearchSource,
+): ResearchSource => {
+  const text = mergeText(seen.text, mine.text, theirs.text);
+  const merged = { ...mergeChanges(seen, mine, theirs), text };
+  const isSameAs = (source: ResearchSource): boolean =>
+    source.kind === merged.kind &&
+    source.url === merged.url &&
+    source.text === text;
+  return {
+    ...merged,
+    read: [mine, theirs].find(isSameAs)?.read ?? null,
+  };
+};
 
 export type SourceErrors = Partial<Record<'title' | 'url' | 'text', string>>;
 

@@ -32,6 +32,8 @@ export interface DealList<T extends { id: string }> {
   remove: (item: T) => Promise<boolean>;
   /** The same as `change` for a form that shows the problem itself. */
   save: (id: string, change: Partial<T>) => Promise<void>;
+  /** A longer text, put together with what others wrote since `seen`. */
+  write: (id: string, text: Partial<T>, seen: Partial<T>) => Promise<T>;
 }
 
 const useDealList = <T extends { id: string }>(
@@ -66,6 +68,18 @@ const useDealList = <T extends { id: string }>(
     [client, keyFor, workspace, changeList, storage],
   );
 
+  const write = useCallback(
+    async (id: string, text: Partial<T>, seen: Partial<T>): Promise<T> => {
+      const saved = await storage.write(id, text, seen);
+      const has = (items: T[]): T[] =>
+        items.map((item) => (item.id === id ? saved : item));
+      // It is stored already; this only shows it everywhere.
+      await changeList(has, has, () => Promise.resolve());
+      return saved;
+    },
+    [changeList, storage],
+  );
+
   const run = useCallback(
     async (work: () => Promise<void>): Promise<boolean> => {
       try {
@@ -98,6 +112,7 @@ const useDealList = <T extends { id: string }>(
       error,
       refetch,
       save,
+      write,
       change: (id, change) => run(() => save(id, change)),
       add: (item) =>
         run(() =>
@@ -110,7 +125,7 @@ const useDealList = <T extends { id: string }>(
           ),
         ),
     };
-  }, [data, error, refetch, save, run, changeList, storage]);
+  }, [data, error, refetch, save, write, run, changeList, storage]);
 };
 
 const useStorage = () => dealsOf(useDealWorkspace().team);

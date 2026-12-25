@@ -37,6 +37,7 @@ const bundle = await build({
       export * from './src/utils/planEntries.ts';
       export * from './src/utils/plannedSteps.ts';
       export * from './src/utils/projectStep.ts';
+      export { mergeText } from './src/utils/mergeChanges.ts';
       export * from './src/utils/weekBuilder.ts';
       export * from './src/utils/draft.ts';
       export * from './src/utils/ideas.ts';
@@ -547,6 +548,31 @@ const keep = (tab, number) =>
   await reloaded.guestScripts.remove(restored.id);
   assert.equal(reloaded.guestPostsStore.get().length, 0);
   assert.equal(reloaded.guestCalendarStore.get()[0].scriptId, null);
+}
+
+// --- Two changes to one text --------------------------------------------------
+{
+  const { mergeText } = await openTab();
+  const cases = [
+    // Only one side changed it.
+    ['a\nb', 'a\nb', 'a\nc', 'a\nc'],
+    ['a\nb', 'a\nc', 'a\nb', 'a\nc'],
+    ['a', 'b', 'b', 'b'],
+    // Different lines.
+    ['a\nb\nc', 'A\nb\nc', 'a\nb\nC', 'A\nb\nC'],
+    ['a\nb\nc', 'a\nb', 'x\na\nb\nc', 'x\na\nb'],
+    // The same line: both stay, theirs first.
+    ['a', 'a mine', 'a theirs', 'a theirs\na mine'],
+    ['', 'mine', 'theirs', 'theirs\nmine'],
+    ['a\nb', 'a\nb\nmine', 'a\nb\ntheirs', 'a\nb\ntheirs\nmine'],
+    // Deleted here, changed there: what was written stays.
+    ['a\nb', '', 'a\nb changed', 'a\nb changed'],
+    // The same lines again and again don't confuse it.
+    ['x\nx\nx', 'x\nx', 'x\nx\nx\nx', 'x\nx\nx'],
+  ];
+  for (const [base, mine, theirs, both] of cases) {
+    assert.equal(mergeText(base, mine, theirs), both, JSON.stringify(both));
+  }
 }
 
 // --- What a project needs next ------------------------------------------------

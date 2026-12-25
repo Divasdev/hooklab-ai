@@ -11,10 +11,17 @@ import {
   type NewProjectHook,
   type Project,
   type ProjectChange,
+  type ProjectTexts,
   type ProjectHook,
 } from '../types/projects';
 import { askCloud } from './cloud';
-import { inWorkspace, ownedBy, uniqueIn, type Workspace } from './workspace';
+import {
+  inWorkspace,
+  ownedBy,
+  storeTexts,
+  uniqueIn,
+  type Workspace,
+} from './workspace';
 
 const oneOf = <T>(allowed: readonly T[], value: unknown): T | undefined =>
   allowed.find((item) => item === value);
@@ -124,10 +131,41 @@ export const createProjectFrom = async (
   return toProject(data);
 };
 
+/**
+ * Changes what is named. A text in `seen`, as it was when its writer began, is
+ * put together with what others wrote in it meanwhile.
+ */
 export const updateProject = async (
   id: string,
   change: ProjectChange,
+  seen: ProjectTexts = {},
 ): Promise<Project> => {
+  const { original_idea, notes, ...rest } = toColumns(change);
+  const texts = given({ original_idea, notes }) as Record<string, string>;
+  if (Object.keys(texts).length > 0 && Object.keys(seen).length > 0) {
+    const row = await storeTexts<Row<'projects'>>(
+      texts,
+      toColumns(seen) as Record<string, string>,
+      async () =>
+        (
+          await askCloud((cloud) =>
+            cloud.from('projects').select('*').eq('id', id).single(),
+          )
+        ).data,
+      async (merged, at) =>
+        (
+          await askCloud((cloud) =>
+            cloud
+              .from('projects')
+              .update({ ...rest, ...merged })
+              .eq('id', id)
+              .eq('updated_at', at)
+              .select(),
+          )
+        ).data,
+    );
+    return toProject(row);
+  }
   const { data } = await askCloud((cloud) =>
     cloud
       .from('projects')

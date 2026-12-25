@@ -55,6 +55,9 @@ export type ProjectFields = Pick<
   | 'originalIdea'
   | 'notes'
 >;
+/** The texts of a project that people write in at the same time. */
+export type ProjectTexts = Partial<Pick<Project, 'originalIdea' | 'notes'>>;
+
 export type ProjectChange = Partial<
   ProjectFields &
     Pick<Project, 'status' | 'isFavorite' | 'archivedAt' | 'creatorProfileId'>

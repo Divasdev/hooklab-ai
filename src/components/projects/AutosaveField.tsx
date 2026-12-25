@@ -11,7 +11,8 @@ interface AutosaveFieldProps {
   initial: string;
   rows: number;
   max: number;
-  onSave: (text: string) => Promise<unknown>;
+  /** Gives back what is stored now: others may have written in it, too. */
+  onSave: (text: string, seen: string) => Promise<string>;
 }
 
 /** A longer text that saves itself, and says whether it has. */

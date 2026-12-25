@@ -69,7 +69,8 @@ const app = await load(
   [
     ...['data/teams.ts', 'lib/accountScope.ts', 'lib/supabase.ts'],
     ...['services/accountExport.ts', 'services/authService.ts'],
-    ...['services/calendarService.ts', 'services/ideaService.ts'],
+    ...['services/calendarService.ts', 'services/dealService.ts'],
+    'services/ideaService.ts',
     ...['services/postService.ts', 'services/productionService.ts'],
     ...['services/profileService.ts', 'services/projectService.ts'],
     ...['services/researchService.ts', 'services/resultsService.ts'],
@@ -175,6 +176,51 @@ await app.addProjectHook(
   team,
 );
 
+// Two people who write in the same text at once both keep their words.
+{
+  const { id, notes } = await app.createProject(fields('Both'), team);
+  const write = (text, seen = notes) =>
+    app.updateProject(id, { notes: text }, { notes: seen });
+  await write(`${notes}\nRope`);
+  // This one was typed before the rope arrived.
+  assert.equal((await write(`Lamp\n${notes}`)).notes, `Lamp\n${notes}\nRope`);
+  // At the very same moment, and with something else in the same change.
+  await Promise.all([
+    ...['A', 'B', 'C'].map((line) => write(`${notes}\n${line}`)),
+    app.updateProject(id, { status: 'recorded' }),
+  ]);
+  const now = await app.loadProject(id);
+  assert.deepEqual(
+    now.notes.split('\n').sort(),
+    ['Lamp', notes, 'Rope', 'A', 'B', 'C'].sort(),
+  );
+  assert.equal(now.status, 'recorded');
+  // Deleting on purpose is no conflict.
+  assert.equal((await write('', now.notes)).notes, '');
+
+  const { deals } = app.dealsOf(team);
+  const at = new Date().toISOString();
+  const deal = {
+    ...{ id: crypto.randomUUID(), brand: 'Kiln & Co', title: '' },
+    ...{ stage: 'lead', contactId: null, brief: '', notes: '', nextStep: '' },
+    ...{ nextDay: null, startDay: null, endDay: null },
+    ...{ createdAt: at, updatedAt: at },
+  };
+  await deals.add(deal);
+  await Promise.all(
+    ['Ship by May', 'Two rounds'].map((line) =>
+      deals.write(deal.id, { notes: line }, { notes: '' }),
+    ),
+  );
+  const [stored] = await deals.list();
+  assert.deepEqual(stored.notes.split('\n').sort(), [
+    'Ship by May',
+    'Two rounds',
+  ]);
+  await deals.remove(deal.id);
+  await app.deleteProject(id);
+}
+
 // Notes and sources follow the same rule, also where they have the same id.
 const note = (id, place, text) => ({
   ...{ id, place, kind: 'note', title: '', url: '', text },
@@ -189,7 +235,15 @@ const note = (id, place, text) => ({
     (await storage.list(place)).map(({ text }) => text);
   assert.deepEqual(await texts(app.cloudResearch), ['Own note']);
   assert.deepEqual(await texts(inTeam), ['Team note']);
-  await inTeam.change(note('n1', about, 'Team note, changed'));
+  const first = note('n1', about, 'Team note');
+  await inTeam.change(note('n1', about, 'Team note, changed'), first);
+  // Someone else began with the first text, too.
+  const both = await inTeam.change(
+    { ...note('n1', about, 'Team note\nFrom the potter'), title: 'Kiln' },
+    first,
+  );
+  assert.equal(both.text, 'Team note, changed\nFrom the potter');
+  assert.deepEqual(await texts(inTeam), [both.text]);
   assert.deepEqual(await texts(app.cloudResearch), ['Own note']);
   assert.deepEqual(await inTeam.topics(), ['Kilns']);
   assert.deepEqual(await app.researchOf(other).topics(), []);
@@ -439,6 +493,10 @@ assert.equal(invited.status, 'invited');
   );
   await failsAs(app.createProject(fields('His'), team), 'refused');
   await failsAs(app.updateProject(ours.id, { title: 'Taken' }), 'missing');
+  await failsAs(
+    app.updateProject(ours.id, { notes: 'Taken' }, { notes: '' }),
+    'missing',
+  );
   await failsAs(app.deleteProject(ours.id), 'missing');
   await failsAs(
     app

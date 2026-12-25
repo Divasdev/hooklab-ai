@@ -145,7 +145,9 @@ function DealView({ deal, data }: { deal: Deal; data: Deals }) {
               initial={deal.brief}
               rows={8}
               max={dealLimits.brief}
-              onSave={(brief) => save({ brief })}
+              onSave={async (brief, seen) =>
+                (await deals.write(deal.id, { brief }, { brief: seen })).brief
+              }
             />
           ) : (
             <ReadText label="Brief" text={deal.brief} />
@@ -164,7 +166,9 @@ function DealView({ deal, data }: { deal: Deal; data: Deals }) {
               initial={deal.notes}
               rows={5}
               max={dealLimits.notes}
-              onSave={(notes) => save({ notes })}
+              onSave={async (notes, seen) =>
+                (await deals.write(deal.id, { notes }, { notes: seen })).notes
+              }
             />
           ) : (
             <ReadText label="Notes" text={deal.notes} />

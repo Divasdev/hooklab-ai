@@ -54,6 +54,7 @@ import {
   projectStatuses,
   type Project,
   type ProjectChange,
+  type ProjectTexts,
   type ProjectStatus,
 } from '../types/projects';
 import type { OpenCreate } from '../utils/handoff';
@@ -89,8 +90,8 @@ function ProjectView({
   );
   usePageMeta(`${project.title} – HookLab.AI`, '/app');
 
-  const save = (change: ProjectChange): Promise<Project> =>
-    update.mutateAsync({ id: project.id, change });
+  const save = (change: ProjectChange, seen?: ProjectTexts): Promise<Project> =>
+    update.mutateAsync({ id: project.id, change, seen });
   const saveNow = (change: ProjectChange): void =>
     void save(change).catch((error: unknown) =>
       showToast(cloudMessage(error), { tone: 'problem' }),
@@ -271,7 +272,10 @@ function ProjectView({
             initial={project.originalIdea}
             rows={6}
             max={projectLimits.idea}
-            onSave={(originalIdea) => save({ originalIdea })}
+            onSave={async (originalIdea, seen) =>
+              (await save({ originalIdea }, { originalIdea: seen }))
+                .originalIdea
+            }
           />
           <AutosaveField
             label="Notes"
@@ -279,7 +283,9 @@ function ProjectView({
             initial={project.notes}
             rows={5}
             max={projectLimits.notes}
-            onSave={(notes) => save({ notes })}
+            onSave={async (notes, seen) =>
+              (await save({ notes }, { notes: seen })).notes
+            }
           />
           {project.teamId ? (
             <>

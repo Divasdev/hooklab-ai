@@ -1,3 +1,4 @@
+import { mergeText } from '../utils/mergeChanges';
 import { CloudError } from './cloud';
 
 /**
@@ -32,4 +33,31 @@ export const uniqueIn = (team: Workspace, column: string): string =>
  */
 export const expectRemoved = (team: Workspace, rows: unknown[]): void => {
   if (team && rows.length === 0) throw new CloudError('missing');
+};
+
+/**
+ * Stores texts that several people may write in. `seen` is what they said when
+ * this person began; what others wrote since then stays, too. A row carries the
+ * moment of its last change, so nobody can slip in between looking and storing.
+ */
+export const storeTexts = async <Row extends { updated_at: string }>(
+  mine: Record<string, string>,
+  seen: Record<string, string>,
+  read: () => Promise<Row>,
+  /** Empty when the row changed after `at`, or may not be changed. */
+  write: (texts: Record<string, string>, at: string) => Promise<Row[]>,
+): Promise<Row> => {
+  for (let tries = 0; tries < 5; tries += 1) {
+    const found = await read();
+    const theirs = found as unknown as Record<string, string>;
+    const texts = Object.fromEntries(
+      Object.entries(mine).map(([column, text]) => [
+        column,
+        mergeText(seen[column] ?? theirs[column], text, theirs[column]),
+      ]),
+    );
+    const [saved] = await write(texts, found.updated_at);
+    if (saved) return saved;
+  }
+  throw new CloudError('missing');
 };

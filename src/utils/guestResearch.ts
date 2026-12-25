@@ -2,7 +2,7 @@ import { CloudError } from '../services/cloud';
 import type { ResearchStorage } from '../services/researchService';
 import { researchLimits, type ResearchSource } from '../types/research';
 import { createLocalStore } from './localStore';
-import { newestFirst, parseSource, samePlace } from './research';
+import { mergeSource, newestFirst, parseSource, samePlace } from './research';
 
 /** A guest's research, in this browser only. */
 export const guestResearchStore = createLocalStore(
@@ -64,14 +64,16 @@ export const guestResearch: ResearchStorage = {
       return fresh.length;
     }),
 
-  change: (source) =>
+  change: (source, seen) =>
     later(() => {
-      if (!guestResearchStore.get().some(({ id }) => id === source.id)) {
-        throw new CloudError('missing');
-      }
+      // Another tab may have changed it.
+      const found = guestResearchStore.get().find(({ id }) => id === source.id);
+      if (!found) throw new CloudError('missing');
+      const merged = mergeSource(seen, source, found);
       keep((sources) =>
-        sources.map((item) => (item.id === source.id ? source : item)),
+        sources.map((item) => (item.id === source.id ? merged : item)),
       );
+      return merged;
     }),
 
   remove: (id) =>
