@@ -3,7 +3,7 @@ import { useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useDialogFocus } from '../../hooks/useDialogFocus';
-import { iconButton } from '../styles';
+import { plainIconButton } from '../styles';
 
 interface DialogProps {
   title: string;
@@ -19,6 +19,7 @@ export function Dialog({ title, onClose, children }: DialogProps) {
 
   return createPortal(
     <div
+      data-sheet
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-6"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -42,7 +43,7 @@ export function Dialog({ title, onClose, children }: DialogProps) {
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className={`${iconButton} -mr-2 border-transparent`}
+            className={`${plainIconButton} -mr-2`}
           >
             <X size={18} aria-hidden="true" />
           </button>

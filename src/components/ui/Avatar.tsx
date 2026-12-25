@@ -22,8 +22,10 @@ export function Avatar({ name, src, size = 32 }: AvatarProps) {
   return (
     <span
       aria-hidden="true"
+      // Drawn and not written, so it isn't read as part of a button's name.
+      data-initials={src && src !== broken ? undefined : initials(name) || '?'}
       style={{ width: size, height: size, fontSize: size * 0.38 }}
-      className="grid shrink-0 place-items-center overflow-hidden rounded-full bg-amber/15 font-semibold text-amber"
+      className="grid shrink-0 place-items-center overflow-hidden rounded-full bg-amber/15 font-semibold text-amber before:content-[attr(data-initials)]"
     >
       {src && src !== broken ? (
         <img
@@ -34,9 +36,7 @@ export function Avatar({ name, src, size = 32 }: AvatarProps) {
           onError={() => setBroken(src)}
           className="h-full w-full object-cover"
         />
-      ) : (
-        initials(name) || '?'
-      )}
+      ) : null}
     </span>
   );
 }

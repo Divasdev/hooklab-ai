@@ -24,12 +24,30 @@ interface MenuProps {
   /** What the button shows. */
   children: ReactNode;
   buttonClassName: string;
-  /** Which way the list opens. */
+  /** Which way the list opens. Left out: where there is room for it. */
   side?: 'bottom' | 'top';
   align?: 'start' | 'end';
   /** Text above the choices, such as who is signed in. */
   header?: ReactNode;
 }
+
+const itemHeight = 44;
+/** The bars at the top and bottom of a small screen, or just some air. */
+const edge = (): number => (window.innerWidth < 1024 ? 76 : 16);
+
+/** Below the button if it fits there, else on the side with more room. */
+const placeFor = (
+  button: HTMLElement | null,
+  count: number,
+): { side: 'bottom' | 'top'; room: number } => {
+  const box = button?.getBoundingClientRect();
+  if (!box) return { side: 'bottom', room: 480 };
+  const above = box.top - edge();
+  const below = window.innerHeight - box.bottom - edge();
+  const side =
+    below >= count * itemHeight + 16 || below >= above ? 'bottom' : 'top';
+  return { side, room: Math.max(180, side === 'top' ? above : below) };
+};
 
 const itemClass =
   'flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-sm outline-none transition-colors hover:bg-white/5 focus:bg-white/10';
@@ -40,11 +58,13 @@ export function Menu({
   items,
   children,
   buttonClassName,
-  side = 'bottom',
+  side: fixedSide,
   align = 'end',
   header,
 }: MenuProps) {
   const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState(() => placeFor(null, 0));
+  const side = fixedSide ?? place.side;
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -109,7 +129,10 @@ export function Menu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (!fixedSide) setPlace(placeFor(buttonRef.current, shown.length));
+          setOpen((value) => !value);
+        }}
         className={buttonClassName}
       >
         {children}
@@ -120,7 +143,9 @@ export function Menu({
           id={menuId}
           role="menu"
           aria-label={label}
-          className={`absolute z-40 min-w-56 rounded-lg border border-white/15 bg-surface-elevated p-1.5 shadow-panel motion-safe:animate-menuIn ${
+          // Scrolls where neither side has room for all of it.
+          style={fixedSide ? undefined : { maxHeight: place.room }}
+          className={`absolute z-40 min-w-56 overflow-y-auto rounded-lg border border-white/15 bg-surface-elevated p-1.5 shadow-panel motion-safe:animate-menuIn ${
             side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2'
           } ${align === 'start' ? 'left-0' : 'right-0'}`}
         >
@@ -129,7 +154,7 @@ export function Menu({
               {header}
             </div>
           ) : null}
-          {shown.map(({ label: name, Icon, tone, to, onSelect }) => {
+          {shown.map(({ label: name, Icon, tone, to, onSelect }, index) => {
             const content = (
               <>
                 {Icon ? (
@@ -141,7 +166,7 @@ export function Menu({
             const className = `${itemClass} ${tone === 'danger' ? 'text-red' : 'text-primary'}`;
             return to === undefined ? (
               <button
-                key={name}
+                key={index}
                 type="button"
                 role="menuitem"
                 tabIndex={-1}
@@ -155,7 +180,7 @@ export function Menu({
               </button>
             ) : (
               <Link
-                key={name}
+                key={index}
                 to={to}
                 role="menuitem"
                 tabIndex={-1}

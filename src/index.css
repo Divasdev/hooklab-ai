@@ -123,6 +123,13 @@ html {
   text-wrap: pretty;
 }
 
+/* Messages appear above the tabs at the bottom of a phone, not over them. */
+@media (max-width: 767px) {
+  body:has([data-tab-bar]) {
+    --tab-bar: 4rem;
+  }
+}
+
 /* Room for the phone's home indicator under fixed bars. */
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -406,4 +413,78 @@ button:not(:disabled):hover {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border-width: 0;
+}
+
+/* ─── Shooting notes on paper ─── */
+
+.print-sheet {
+  display: none;
+}
+
+@media print {
+  body:has(.print-sheet) {
+    background: #fff;
+  }
+
+  body:has(.print-sheet) > *:not(.print-sheet) {
+    display: none !important;
+  }
+
+  .print-sheet {
+    display: block;
+    color: #000;
+    font:
+      11pt/1.45 Inter,
+      system-ui,
+      sans-serif;
+  }
+
+  .print-sheet h1 {
+    margin: 0 0 4pt;
+    font-size: 17pt;
+    font-weight: 700;
+  }
+
+  .print-sheet h2 {
+    margin: 14pt 0 4pt;
+    border-bottom: 1pt solid #000;
+    font-size: 13pt;
+    font-weight: 700;
+    break-after: avoid;
+  }
+
+  .print-sheet h3 {
+    margin: 0 0 2pt;
+    font-weight: 700;
+  }
+
+  .print-sheet p,
+  .print-sheet ul {
+    margin: 0 0 2pt;
+    padding: 0;
+    list-style: none;
+    white-space: pre-wrap;
+  }
+
+  .print-sheet .print-scene {
+    padding: 7pt 0;
+    border-bottom: 0.5pt solid #999;
+    break-inside: avoid;
+  }
+
+  .print-sheet .print-takes {
+    margin-top: 6pt;
+    color: #555;
+  }
+
+  .print-sheet .print-box {
+    display: inline-block;
+    width: 10pt;
+    height: 10pt;
+    border: 1pt solid #000;
+    font-size: 9pt;
+    line-height: 9pt;
+    text-align: center;
+    vertical-align: -1pt;
+  }
 }

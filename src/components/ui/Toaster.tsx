@@ -56,14 +56,18 @@ function ToastRow({ toast }: { toast: Toast }) {
   );
 }
 
-/** The one place short messages appear, out of the way of the page's buttons. */
+/**
+ * The one place short messages appear, out of the way of the page's buttons.
+ * Something that fills the screen, or a dialog that rises from the bottom of a
+ * phone, has its buttons at the bottom, so then they go to the top.
+ */
 export function Toaster() {
   const toasts = useSyncExternalStore(subscribeToasts, getToasts);
   return (
     <div
       role="status"
       aria-label="Messages"
-      className="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] z-[60] mx-auto max-w-md space-y-2"
+      className="fixed inset-x-4 bottom-[calc(1rem+var(--tab-bar,0px)+env(safe-area-inset-bottom,0px))] z-[60] mx-auto max-w-md space-y-2 [body:has([data-fullscreen])_&]:bottom-auto [body:has([data-fullscreen])_&]:top-20 max-sm:[body:has([data-sheet])_&]:bottom-auto max-sm:[body:has([data-sheet])_&]:top-3"
     >
       {toasts.map((toast) => (
         <ToastRow key={toast.id} toast={toast} />
