@@ -2,7 +2,9 @@ import { LoaderCircle, Plus, X } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 
 import { useAccount } from '../hooks/useAccount';
+import { useAccountId } from '../hooks/useAccountData';
 import { useLocalStore } from '../hooks/useLocalStore';
+import { useVoiceSwitch } from '../hooks/useVoiceSync';
 import { errorMessage } from '../services/api';
 import { learnVoice } from '../services/studioApi';
 import { studioLimits } from '../types/studio';
@@ -13,6 +15,7 @@ import {
   voiceStore,
 } from '../utils/workspace';
 import { ConfirmButton } from './ConfirmButton';
+import { VoiceSync } from './creator/VoiceSync';
 import { Notice } from './Notice';
 import {
   primaryButton,
@@ -45,6 +48,8 @@ export function VoicePanel() {
   const [learning, setLearning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const formId = useId();
+  const hasAccount = useAccountId() !== '';
+  const sync = useVoiceSwitch();
 
   const isPro = status?.plan === 'pro';
   const usable = samples
@@ -133,15 +138,24 @@ export function VoicePanel() {
           ) : null}
           <ConfirmButton
             label="Remove my voice"
-            question="This removes the voice and the scripts it came from."
+            question={
+              sync.copy
+                ? 'This removes the voice here and in your account, and the scripts it came from.'
+                : 'This removes the voice and the scripts it came from.'
+            }
             confirmLabel="Remove it"
             onConfirm={() => {
-              voiceStore.set(null);
-              voiceSamplesStore.set([]);
-              setSamples(atLeast([], minSamples));
+              // The account first: a copy left there would come back.
+              void sync.removeEverywhere().then((done) => {
+                if (!done) return;
+                voiceStore.set(null);
+                voiceSamplesStore.set([]);
+                setSamples(atLeast([], minSamples));
+              });
             }}
           />
         </div>
+        {hasAccount ? <VoiceSync sync={sync} voice={voice} /> : null}
       </div>
     );
   }
