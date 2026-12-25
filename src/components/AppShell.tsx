@@ -1,5 +1,6 @@
 import {
   CalendarDays,
+  FileText,
   Lightbulb,
   Library,
   LogIn,
@@ -18,6 +19,7 @@ import { remaining } from '../utils/account';
 const tabs: Array<{ to: string; label: string; Icon: LucideIcon }> = [
   { to: '/app', label: 'Today', Icon: Lightbulb },
   { to: '/app/create', label: 'Create', Icon: Scissors },
+  { to: '/app/scripts', label: 'Scripts', Icon: FileText },
   { to: '/app/ask', label: 'Ask', Icon: MessageCircle },
   { to: '/app/plan', label: 'Plan', Icon: CalendarDays },
   { to: '/app/library', label: 'Library', Icon: Library },
@@ -140,6 +142,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <nav
           aria-label="App"
+          data-tab-bar=""
           className="pb-safe fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-surface md:hidden"
         >
           {tabs.map(({ to, label, Icon }) => (

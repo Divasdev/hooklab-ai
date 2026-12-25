@@ -2,15 +2,20 @@ import { Pencil } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { projectLimits } from '../../types/projects';
-import { field, iconButton } from '../styles';
+import { field, plainIconButton } from '../styles';
 
 /** The page heading, which turns into a text field to rename the project. */
 export function EditableTitle({
   title,
   onSave,
+  what = 'project',
+  max = projectLimits.title,
 }: {
   title: string;
   onSave: (title: string) => void;
+  /** What the name belongs to. */
+  what?: 'project' | 'team';
+  max?: number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const editRef = useRef<HTMLButtonElement>(null);
@@ -33,9 +38,9 @@ export function EditableTitle({
         <input
           autoFocus
           type="text"
-          aria-label="Project name"
+          aria-label={what === 'team' ? 'Team name' : 'Project name'}
           value={draft}
-          maxLength={projectLimits.title}
+          maxLength={max}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return;
@@ -60,12 +65,12 @@ export function EditableTitle({
       <button
         ref={editRef}
         type="button"
-        aria-label="Rename the project"
+        aria-label={`Rename the ${what}`}
         onClick={() => {
           cancelled.current = false;
           setDraft(title);
         }}
-        className={`${iconButton} -mt-1 border-transparent`}
+        className={`${plainIconButton} -mt-1`}
       >
         <Pencil size={16} aria-hidden="true" />
       </button>

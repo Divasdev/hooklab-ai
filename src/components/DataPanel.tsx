@@ -38,9 +38,9 @@ export function DataPanel() {
   return (
     <div className="max-w-[60ch] space-y-5">
       <p className="text-sm leading-6 text-secondary">
-        Your profile, ideas, hooks and results live in this browser only.
-        Clearing site data removes them. Save a backup file to keep them safe or
-        move them to another phone or computer.
+        Your profile, ideas, scripts, plan, hooks and results live in this
+        browser only. Clearing site data removes them. Save a backup file to
+        keep them safe or move them to another phone or computer.
       </p>
       <div className="flex flex-wrap gap-3">
         <button
@@ -114,7 +114,7 @@ export function DataPanel() {
       </p>
       <ConfirmButton
         label="Delete everything"
-        question="This deletes your profile, ideas, hooks, results and Pro key from this browser. It can't be undone."
+        question="This deletes your profile, ideas, scripts, plan, hooks, results and Pro key from this browser. It can't be undone."
         confirmLabel="Delete everything"
         onConfirm={() => {
           deleteLocalData();

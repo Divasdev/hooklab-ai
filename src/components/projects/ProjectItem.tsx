@@ -5,7 +5,7 @@ import { projectPath } from '../../config/routes';
 import { contentTypeLabels } from '../../data/projects';
 import type { Project } from '../../types/projects';
 import { describeTime } from '../../utils/projects';
-import { iconButton } from '../styles';
+import { plainIconButton } from '../styles';
 import { Menu } from '../ui/Menu';
 import { StatusBadge } from './StatusBadge';
 import { useProjectMenu } from './useProjectMenu';
@@ -45,7 +45,7 @@ export function ProjectItem({ project, finalHook, view }: ProjectItemProps) {
       <Menu
         label={`Actions for ${project.title}`}
         items={items}
-        buttonClassName={`${iconButton} border-transparent`}
+        buttonClassName={plainIconButton}
       >
         <MoreHorizontal size={18} aria-hidden="true" />
       </Menu>

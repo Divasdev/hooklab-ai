@@ -1,4 +1,11 @@
-import { Flame, FolderPlus, Plus, Scale, Scissors } from 'lucide-react';
+import {
+  FileText,
+  Flame,
+  FolderPlus,
+  Plus,
+  Scale,
+  Scissors,
+} from 'lucide-react';
 
 import { Menu } from '../ui/Menu';
 
@@ -29,6 +36,12 @@ export function NewMenu({
           label: 'Write hooks',
           Icon: Scissors,
           to: '/studio/hooks?mode=generate',
+          onSelect: onNavigate,
+        },
+        {
+          label: 'Write a script',
+          Icon: FileText,
+          to: '/studio/scripts?new=1',
           onSelect: onNavigate,
         },
         {

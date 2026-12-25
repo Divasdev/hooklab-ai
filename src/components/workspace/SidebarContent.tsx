@@ -1,7 +1,9 @@
 import {
   CalendarDays,
   Dna,
+  FileText,
   FolderKanban,
+  Handshake,
   House,
   Library,
   Lightbulb,
@@ -11,6 +13,7 @@ import {
   PanelLeftOpen,
   Scissors,
   Settings,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -19,9 +22,12 @@ import { Link, NavLink } from 'react-router-dom';
 import { useAccount } from '../../hooks/useAccount';
 import { useAvatarUrl, useProfile } from '../../hooks/useAccountData';
 import { useAuth } from '../../hooks/useAuth';
+import { useCan, useTeam } from '../../hooks/useTeams';
 import { remaining } from '../../utils/account';
 import { homePath } from '../../utils/returnPath';
-import { iconButton } from '../styles';
+import { plainIconButton } from '../styles';
+import { CreatorChoice } from '../team/CreatorChoice';
+import { WorkspaceSwitch } from '../team/WorkspaceSwitch';
 import { Avatar } from '../ui/Avatar';
 import { Menu } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
@@ -38,6 +44,7 @@ const groups: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { to: homePath, label: 'Home', Icon: House },
       { to: '/projects', label: 'Projects', Icon: FolderKanban },
+      { to: '/deals', label: 'Brand deals', Icon: Handshake },
       { to: '/app/library', label: 'Library', Icon: Library },
     ],
   },
@@ -45,9 +52,10 @@ const groups: Array<{ label: string; items: NavItem[] }> = [
     label: 'Create',
     items: [
       { to: '/studio/hooks', label: 'Hook Studio', Icon: Scissors },
+      { to: '/studio/scripts', label: 'Script Studio', Icon: FileText },
       { to: '/app', label: 'Ideas', Icon: Lightbulb },
       { to: '/app/ask', label: 'Ask', Icon: MessageCircle },
-      { to: '/app/plan', label: 'Week plan', Icon: CalendarDays },
+      { to: '/app/plan', label: 'Plan', Icon: CalendarDays },
     ],
   },
   {
@@ -58,6 +66,16 @@ const groups: Array<{ label: string; items: NavItem[] }> = [
     label: 'Account',
     items: [{ to: '/settings', label: 'Settings', Icon: Settings }],
   },
+];
+
+const teamItem: NavItem = { to: '/team', label: 'Team', Icon: Users };
+/** Someone who only reads has no use for the pages that make something. */
+const readerPages = [
+  homePath,
+  '/projects',
+  '/studio/scripts',
+  '/app/plan',
+  '/deals',
 ];
 
 const focusRing =
@@ -153,6 +171,20 @@ export function SidebarContent({
     </NavLink>
   );
   const ToggleIcon = narrow ? PanelLeftOpen : PanelLeftClose;
+  const team = useTeam();
+  const canWrite = useCan()('work.write');
+  const shown = groups
+    .map((group) => ({
+      ...group,
+      items: [
+        ...group.items.filter(
+          ({ to }) =>
+            canWrite || readerPages.includes(to) || group.label === 'Account',
+        ),
+        ...(team && group.label === 'Workspace' ? [teamItem] : []),
+      ],
+    }))
+    .filter(({ items }) => items.length > 0);
 
   return (
     <>
@@ -173,28 +205,36 @@ export function SidebarContent({
             aria-label={narrow ? 'Open the menu' : 'Make the menu narrow'}
             aria-expanded={!narrow}
             onClick={onToggle}
-            className={`${iconButton} border-transparent`}
+            className={plainIconButton}
           >
             <ToggleIcon size={18} aria-hidden="true" />
           </button>
         </div>
       ) : null}
 
-      <div className="mt-2">
-        <NewMenu
-          compact={narrow}
-          align="start"
-          onNewProject={onNewProject}
-          onNavigate={onNavigate}
-        />
-      </div>
+      <WorkspaceSwitch narrow={narrow} onNavigate={onNavigate} />
+      {team && canWrite && !narrow ? (
+        <div className="mt-3 px-1 empty:hidden">
+          <CreatorChoice />
+        </div>
+      ) : null}
+      {canWrite ? (
+        <div className="mt-2">
+          <NewMenu
+            compact={narrow}
+            align="start"
+            onNewProject={onNewProject}
+            onNavigate={onNavigate}
+          />
+        </div>
+      ) : null}
 
       <nav
         aria-label="Workspace"
         // Tooltips stick out of a narrow menu, so only a full one scrolls.
         className={`mt-3 min-h-0 flex-1 ${narrow ? 'space-y-2' : 'space-y-3 overflow-y-auto'}`}
       >
-        {groups.map((group) => (
+        {shown.map((group) => (
           <div key={group.label}>
             {narrow ? null : (
               <p
@@ -245,7 +285,7 @@ export function SidebarContent({
             </>
           }
           items={[
-            {
+            canWrite && {
               label: 'Creator DNA',
               Icon: Dna,
               to: '/creator-profile',
@@ -269,7 +309,7 @@ export function SidebarContent({
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium text-primary">
                 {name}
-              </span>
+              </span>{' '}
               <span className="block truncate text-xs text-secondary">
                 {user?.email}
               </span>

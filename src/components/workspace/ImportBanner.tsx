@@ -1,15 +1,13 @@
 import { useState } from 'react';
 
+import { usePreferences } from '../../hooks/useAccountData';
 import { useGuestImport } from '../../hooks/useGuestImport';
 import { useLocalStore } from '../../hooks/useLocalStore';
-import { importChoiceStore } from '../../utils/guestImport';
+import { describeGuestWork, importChoiceStore } from '../../utils/guestImport';
 import { primaryButton, quietButton } from '../styles';
 import { ImportStatus } from './ImportStatus';
 
 const laterDays = 3;
-
-const count = (amount: number, one: string, many: string): string | null =>
-  amount > 0 ? `${amount} ${amount === 1 ? one : many}` : null;
 
 /**
  * Offers to copy what was made in this browser before signing in. Nothing is
@@ -17,6 +15,7 @@ const count = (amount: number, one: string, many: string): string | null =>
  */
 export function ImportBanner() {
   const { work, waiting, progress, result, run } = useGuestImport();
+  const keepsResults = usePreferences().data?.saveResults === true;
   const choice = useLocalStore(importChoiceStore);
   const [closed, setClosed] = useState(false);
 
@@ -24,13 +23,6 @@ export function ImportBanner() {
   if (closed || (!progress && !result && (waiting === 0 || answered))) {
     return null;
   }
-
-  const found = [
-    count(work.hooks.length, 'saved hook', 'saved hooks'),
-    count(work.history.length, 'past run', 'past runs'),
-  ]
-    .filter(Boolean)
-    .join(' and ');
 
   return (
     <section
@@ -66,11 +58,14 @@ export function ImportBanner() {
       ) : (
         <>
           <h2 className="text-base font-semibold text-primary">
-            Bring your existing hooks and history into your workspace?
+            Bring what you already made into your workspace?
           </h2>
           <p className="mt-1 max-w-[65ch] text-sm leading-6 text-secondary">
-            This browser has {found} from before you signed in. Importing copies
-            them to your account. The originals stay here.
+            This browser has {describeGuestWork(work)} from before you signed
+            in. Importing copies them to your account. The originals stay here.
+            {work.results.length > 0 && !keepsResults
+              ? ' Results of posted videos stay in this browser until you say they may go to your account.'
+              : ''}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
             <button type="button" onClick={run} className={primaryButton}>

@@ -5,16 +5,20 @@ import { Link } from 'react-router-dom';
 import { site } from '../../config/site';
 import { usePreferences, useSavePreferences } from '../../hooks/useAccountData';
 import { useAuth } from '../../hooks/useAuth';
+import { useBilling } from '../../hooks/useBilling';
 import { useGuestImport } from '../../hooks/useGuestImport';
 import { useHistory } from '../../hooks/useHistory';
 import { useSavedHooks } from '../../hooks/useSavedHooks';
+import { useTeams } from '../../hooks/useTeams';
 import { buildAccountExport } from '../../services/accountExport';
 import { cloudMessage } from '../../services/cloud';
 import { deleteLocalData } from '../../utils/backup';
 import { toDay } from '../../utils/dates';
 import { downloadTextFile } from '../../utils/export';
+import { describeGuestWork } from '../../utils/guestImport';
 import { showToast } from '../../utils/toast';
 import { ConfirmButton } from '../ConfirmButton';
+import { ResultsPlaceSetting } from '../results/KeepInAccount';
 import { secondaryButton, textLink } from '../styles';
 import { ImportStatus } from '../workspace/ImportStatus';
 
@@ -28,6 +32,11 @@ export function AccountData() {
   const savePreferences = useSavePreferences();
   const history = useHistory();
   const { savedHooks } = useSavedHooks();
+  const { data: teams } = useTeams();
+  // The states in which the provider can still charge; the database refuses too.
+  const isPaying = useBilling().data?.subscriptions.some(({ state }) =>
+    ['active', 'retrying', 'paused', 'stopped'].includes(state),
+  );
   const guest = useGuestImport();
   const [exporting, setExporting] = useState(false);
 
@@ -83,7 +92,7 @@ export function AccountData() {
                 : 'Clear history'
             }
             disabled={history.total === 0}
-            question="This deletes every saved run from your account. Projects and saved hooks stay."
+            question="This deletes every saved run from your account. Projects, scripts, your plan, ideas and saved hooks stay."
             confirmLabel="Clear history"
             onConfirm={history.clearEntries}
           />
@@ -102,6 +111,11 @@ export function AccountData() {
         </p>
       </div>
 
+      <div>
+        <h3 className={heading}>Results of posted videos</h3>
+        <ResultsPlaceSetting />
+      </div>
+
       {guest.waiting > 0 || guest.progress || guest.result ? (
         <div>
           <h3 className={heading}>From before you signed in</h3>
@@ -111,10 +125,8 @@ export function AccountData() {
             </div>
           ) : (
             <p className={words}>
-              This browser has {guest.waiting} saved{' '}
-              {guest.waiting === 1 ? 'hook or run' : 'hooks and runs'} that
-              aren't in your account. Importing copies them; the originals stay
-              here.
+              This browser has {describeGuestWork(guest.work)} not in your
+              account yet. Importing copies them; the originals stay here.
             </p>
           )}
           {guest.waiting > 0 && !guest.progress ? (
@@ -132,8 +144,13 @@ export function AccountData() {
       <div>
         <h3 className={heading}>Download your data</h3>
         <p className={words}>
-          One file with your profile, projects, hooks, history and what this
+          One file with your profile, projects, scripts, their versions and
+          filming notes, post texts, planned and posted videos, ideas, hooks,
+          history, payments, brand deals with their amounts, and what this
           browser keeps. Your password and Pro key are not in it.
+          {teams?.length
+            ? ' Neither is the work of your teams: it belongs to the team.'
+            : ''}
         </p>
         <button
           type="button"
@@ -149,14 +166,20 @@ export function AccountData() {
       <div>
         <h3 className={heading}>Kept on this device only</h3>
         <p className={words}>
-          Ideas, chats in Ask, your week plan, results of posted hooks, My Voice
-          and unfinished drafts are not in your account yet. They stay in this
-          browser and don't follow you to other devices.
+          Today's suggestions, weeks you haven't added to your plan, chats in
+          Ask and unfinished drafts are not in your account yet. They stay in
+          this browser and don't follow you to other devices. The results of
+          your posted videos stay here too, unless you choose above to keep them
+          in your account, and so does My Voice, unless you choose to{' '}
+          <Link to="/creator-profile#my-voice" className={textLink}>
+            keep it in your account
+          </Link>
+          .
         </p>
         <div className="mt-3">
           <ConfirmButton
             label="Delete this device's copy"
-            question="This deletes your ideas, chats, week plan, results, voice and drafts from this browser. Your account stays as it is."
+            question="This deletes today's suggestions, weeks that aren't in your plan, chats, voice, drafts and results that are only here from this browser. Your account, with its plan, scripts and saved ideas, stays as it is."
             confirmLabel="Delete them"
             onConfirm={() => {
               deleteLocalData();
@@ -179,8 +202,14 @@ export function AccountData() {
               from the email you signed up with and we'll delete it.
             </>
           ) : (
-            'You can delete your projects, saved hooks and history yourself, which removes them from our database.'
+            'You can delete your projects, scripts, planned videos, ideas, saved hooks, brand deals and history yourself, which removes them from our database.'
           )}{' '}
+          {teams?.some(({ role }) => role === 'owner')
+            ? 'You own a team. While other people are in it the account has to stay, so hand it over or delete it first. '
+            : ''}
+          {isPaying
+            ? 'You have a running subscription. The payment provider would go on charging you, so cancel it first, under Plan and usage. '
+            : ''}
           <Link to="/privacy" className={textLink}>
             How your data is used
           </Link>

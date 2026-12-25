@@ -11,6 +11,8 @@ interface ActiveProjectProps {
   projectId: string | null;
   title?: string;
   newProject: Pick<ProjectFields, 'platform' | 'originalIdea'>;
+  /** The heading of the list to choose from. */
+  question?: string;
   onChange: (project: Project | null) => void;
 }
 
@@ -21,6 +23,7 @@ export function ActiveProject({
   projectId,
   title,
   newProject,
+  question = 'Which project are these hooks for?',
   onChange,
 }: ActiveProjectProps) {
   const [choosing, setChoosing] = useState(false);
@@ -75,7 +78,7 @@ export function ActiveProject({
       )}
       {choosing ? (
         <ProjectPicker
-          title="Which project are these hooks for?"
+          title={question}
           newProject={newProject}
           onClose={close}
           onPick={(project) => {

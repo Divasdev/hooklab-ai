@@ -4,6 +4,7 @@ import { contentTypeLabels } from '../../data/projects';
 import { useDna } from '../../hooks/useAccountData';
 import { useLocalStore } from '../../hooks/useLocalStore';
 import { useProjectActions } from '../../hooks/useProjects';
+import { useTeam } from '../../hooks/useTeams';
 import { cloudMessage } from '../../services/cloud';
 import { platforms } from '../../types/hooks';
 import {
@@ -37,6 +38,7 @@ export default function ProjectDialog({
 }: ProjectDialogProps) {
   const defaults = useLocalStore(defaultsStore);
   const dna = useDna().data;
+  const team = useTeam();
   const { create, update } = useProjectActions();
   const [fields, setFields] = useState<ProjectFields>(() => ({
     title: project?.title ?? titleFrom(initial.originalIdea ?? ''),
@@ -174,6 +176,11 @@ export default function ProjectDialog({
             )}
           </Field>
         )}
+        {team && !project ? (
+          <p className="text-sm leading-6 text-secondary">
+            It belongs to “{team.name}”: everyone in the team can see it.
+          </p>
+        ) : null}
         {failure ? <Notice>{cloudMessage(failure)}</Notice> : null}
         <div className="flex flex-wrap justify-end gap-3">
           <button type="button" onClick={onClose} className={quietButton}>

@@ -7,11 +7,11 @@ import { cloudMessage } from '../../services/cloud';
 import type { ProjectHook } from '../../types/projects';
 import { showToast } from '../../utils/toast';
 import { Notice } from '../Notice';
-import { iconButton, quietButton } from '../styles';
+import { plainIconButton, quietButton } from '../styles';
 import { SkeletonRows } from '../ui/Skeleton';
 
 const fail = (error: unknown): void =>
-  showToast(cloudMessage(error), { tone: 'problem' });
+  void showToast(cloudMessage(error), { tone: 'problem' });
 
 function HookRow({
   hook,
@@ -109,7 +109,7 @@ function HookRow({
           aria-label={`Remove "${hook.text.slice(0, 40)}" from the project`}
           disabled={removeHook.isPending}
           onClick={() => void remove()}
-          className={`${iconButton} ml-auto border-transparent`}
+          className={`${plainIconButton} ml-auto`}
         >
           <Trash2 size={16} aria-hidden="true" />
         </button>

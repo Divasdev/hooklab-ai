@@ -9,6 +9,7 @@ import {
   useProjectHooks,
 } from '../../hooks/useProjects';
 import { cloudMessage } from '../../services/cloud';
+import { listProjectHooks } from '../../services/projectService';
 import type { NewProjectHook, ProjectRef } from '../../types/projects';
 import { showToast } from '../../utils/toast';
 import { quietButton } from '../styles';
@@ -26,8 +27,8 @@ export function HookProjectControl({
   projectId,
 }: HookProjectControlProps) {
   const navigate = useNavigate();
-  const [choosing, setChoosing] = useState(false);
-  const close = useCallback(() => setChoosing(false), []);
+  const [choosing, setChoosing] = useState<'add' | 'final' | null>(null);
+  const close = useCallback(() => setChoosing(null), []);
   const { data: project } = useProject(projectId ?? undefined);
   const { data: hooks } = useProjectHooks(projectId ?? undefined);
   const { addHook, selectHook } = useProjectActions();
@@ -50,8 +51,32 @@ export function HookProjectControl({
       },
     );
 
+  /** Adding and choosing in one step. */
+  const choose = async (target: ProjectRef): Promise<void> => {
+    try {
+      const added = await addHook.mutateAsync({ projectId: target.id, hook });
+      // It was in the project already, so its id has to be looked up.
+      const hookId =
+        added ??
+        (await listProjectHooks(target.id)).find(
+          ({ text }) => text === hook.text,
+        )?.id;
+      if (!hookId) return;
+      await selectHook.mutateAsync({ projectId: target.id, hookId });
+      if (target.id === projectId) return;
+      showToast(`This is now the final hook of "${target.title}".`, {
+        action: {
+          label: 'Open project',
+          run: () => void navigate(projectPath(target.id)),
+        },
+      });
+    } catch (error) {
+      showToast(cloudMessage(error), { tone: 'problem' });
+    }
+  };
+
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-1">
+    <div className="flex min-w-0 flex-wrap items-center">
       {project && kept ? (
         <>
           <span className="inline-flex min-h-11 items-center gap-2 px-2 text-sm text-secondary">
@@ -74,7 +99,7 @@ export function HookProjectControl({
                 },
               )
             }
-            className={`${quietButton} ${kept.isSelected ? 'font-semibold text-amber' : ''}`}
+            className={quietButton}
           >
             <Star
               size={16}
@@ -85,30 +110,48 @@ export function HookProjectControl({
           </button>
         </>
       ) : (
-        <button
-          type="button"
-          disabled={addHook.isPending}
-          onClick={() => (project ? add(project) : setChoosing(true))}
-          className={`${quietButton} max-w-full`}
-        >
-          <FolderPlus size={16} aria-hidden="true" className="shrink-0" />
-          <span className="truncate">
-            {addHook.isPending
-              ? 'Adding…'
-              : project
-                ? `Add to ${project.title}`
-                : 'Add to a project'}
-          </span>
-        </button>
+        <>
+          <button
+            type="button"
+            disabled={addHook.isPending}
+            onClick={() => (project ? add(project) : setChoosing('add'))}
+            className={`${quietButton} max-w-full`}
+          >
+            <FolderPlus size={16} aria-hidden="true" className="shrink-0" />
+            <span className="truncate">
+              {addHook.isPending
+                ? 'Adding…'
+                : project
+                  ? `Add to ${project.title}`
+                  : 'Add to a project'}
+            </span>
+          </button>
+          <button
+            type="button"
+            disabled={addHook.isPending || selectHook.isPending}
+            onClick={() =>
+              project ? void choose(project) : setChoosing('final')
+            }
+            className={quietButton}
+          >
+            <Star size={16} aria-hidden="true" />
+            Use as final hook
+          </button>
+        </>
       )}
       {choosing ? (
         <ProjectPicker
-          title="Add this hook to a project"
+          title={
+            choosing === 'final'
+              ? 'Which project is this the final hook of?'
+              : 'Add this hook to a project'
+          }
           newProject={{ originalIdea: hook.text, platform: hook.platform }}
           onClose={close}
           onPick={(target) => {
-            setChoosing(false);
-            add(target);
+            setChoosing(null);
+            if (choosing === 'final') void choose(target);
+            else add(target);
           }}
         />
       ) : null}
