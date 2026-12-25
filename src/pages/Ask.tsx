@@ -298,7 +298,8 @@ export function Ask({ profile, active, onCreate, onScript }: AskProps) {
           event.preventDefault();
           ask(question);
         }}
-        className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] z-10 -mx-4 mt-6 border-t border-white/10 bg-bg px-4 pb-3 pt-3 sm:mx-0 sm:px-0 md:bottom-0"
+        data-bottom-bar=""
+        className="sticky bottom-[calc(var(--tab-bar,0px)+env(safe-area-inset-bottom,0px))] z-10 -mx-4 mt-6 border-t border-white/10 bg-bg px-4 pb-3 pt-3 sm:mx-0 sm:px-0 md:bottom-0"
       >
         <label htmlFor={inputId} className="sr-only">
           Your question

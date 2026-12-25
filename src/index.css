@@ -128,6 +128,13 @@ html {
   body:has([data-tab-bar]) {
     --tab-bar: 4rem;
   }
+
+  /* So that a button under a message can be scrolled out from under it. */
+  body:has([data-message]) #page {
+    padding-bottom: calc(
+      var(--tab-bar, 0px) + 7rem + env(safe-area-inset-bottom, 0px)
+    );
+  }
 }
 
 /* Room for the phone's home indicator under fixed bars. */

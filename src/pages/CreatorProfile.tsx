@@ -552,7 +552,10 @@ export default function CreatorProfile({ active }: { active: boolean }) {
             </Section>
 
             {isDirty || isPending || failure ? (
-              <div className="sticky bottom-3 z-20 rounded-lg border border-white/15 bg-surface-elevated px-4 py-3 shadow-panel">
+              <div
+                data-bottom-bar=""
+                className="sticky bottom-3 z-20 rounded-lg border border-white/15 bg-surface-elevated px-4 py-3 shadow-panel"
+              >
                 {failure ? (
                   <p role="alert" className="mb-2 text-sm text-amber">
                     {failure}
