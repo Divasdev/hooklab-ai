@@ -104,7 +104,10 @@ export interface CreatorContext {
   voice?: VoiceProfile;
   /** Pro only: hooks this creator says performed best. */
   winners?: string[];
+  /** Pro only: what did well in their own records, for ideas to build on. */
+  reasons?: string[];
 }
 
 export const maxNicheLength = 60;
 export const maxWinners = 5;
+export const reasonLimits = { count: 5, length: 160 } as const;

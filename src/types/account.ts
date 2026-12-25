@@ -79,6 +79,10 @@ export interface Preferences {
   language: HookLanguage | null;
   hookWindow: HookWindow | null;
   saveHistory: boolean;
+  /** Whether results are kept in the account. Null: nobody asked yet. */
+  saveResults: boolean | null;
+  /** Of the calendar. Null follows the device. */
+  timeZone: string | null;
   /** False until something was changed, so a new account can take the device's theme. */
   touched: boolean;
 }

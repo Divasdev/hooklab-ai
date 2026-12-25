@@ -59,6 +59,12 @@ export interface AccountStatus {
   resetAt: number;
   /** True when the server can store waitlist emails. */
   waitlistOpen: boolean;
+  /** What gives Pro: a key in this browser, or the account's subscription. */
+  proSource?: 'key' | 'subscription';
+  /** A subscription can be started on this site. */
+  billingOpen?: boolean;
+  /** The account's plan couldn't be checked; "free" may be wrong. */
+  planUnsure?: boolean;
   /** Present when a valid Pro key was sent. */
   licenseExpiresAt?: number;
   /** Present when a key was sent but rejected. */

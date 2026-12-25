@@ -39,6 +39,15 @@ export const modes = ['generate', 'roast', 'compare'] as const;
 
 export type Mode = (typeof modes)[number];
 
+/** A hook can be one word; a script needs enough to write ten hooks from. */
+export const minHookLength = 3;
+export const maxScriptLength = 3000;
+export const minScriptLength: Record<Mode, number> = {
+  generate: 20,
+  roast: minHookLength,
+  compare: minHookLength,
+};
+
 export type HookTimecode = '00:00–00:05' | '00:00–00:08';
 
 export const hookWindowTimecodes: Record<HookWindow, HookTimecode> = {
@@ -91,6 +100,8 @@ export interface HookResult {
   visual?: string;
   /** Numbers in the hook that are not in the creator's own text. */
   check_numbers?: string[];
+  /** The creator changed the words, so the judgement is about older ones. */
+  outdated?: boolean;
 }
 
 export interface RoastCritique {
@@ -148,10 +159,25 @@ export type GenerateHooksResponse =
       compare: CompareHooksResponse;
     };
 
+/**
+ * What to do with one hook: "rewrite" it in a direction or as the creator asks,
+ * write a "fresh" one of the same kind, or "check" the creator's own wording.
+ */
+export const hookTasks = ['rewrite', 'fresh', 'check'] as const;
+export type HookTask = (typeof hookTasks)[number];
+export const maxInstructionLength = 200;
+
 export interface RewriteHookRequest {
+  /** Older clients leave it out and mean "rewrite". */
+  task?: HookTask;
   hook: string;
   framework: HookFramework;
-  direction: RewriteDirection;
+  direction?: RewriteDirection;
+  /** The creator's own words for what to change, instead of a direction. */
+  instruction?: string;
+  /** The text the hook was written from. Needed for "fresh". */
+  script?: string;
+  language?: HookLanguage;
   platform: Platform;
   hookWindow: HookWindow;
   creator?: CreatorContext;

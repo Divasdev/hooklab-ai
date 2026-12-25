@@ -40,6 +40,10 @@ export interface Project {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** The team it belongs to, or null for the person's own. */
+  teamId: string | null;
+  /** The creator it is made for, or null for the workspace's first one. */
+  creatorProfileId: string | null;
 }
 
 export type ProjectFields = Pick<
@@ -52,7 +56,8 @@ export type ProjectFields = Pick<
   | 'notes'
 >;
 export type ProjectChange = Partial<
-  ProjectFields & Pick<Project, 'status' | 'isFavorite' | 'archivedAt'>
+  ProjectFields &
+    Pick<Project, 'status' | 'isFavorite' | 'archivedAt' | 'creatorProfileId'>
 >;
 
 /** Enough to say which project hooks belong to. */
