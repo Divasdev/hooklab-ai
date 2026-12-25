@@ -4,9 +4,11 @@ import { Link } from 'react-router-dom';
 
 import { goalLabels } from '../../data/scripts';
 import { useAccountId } from '../../hooks/useAccountData';
+import { usePosts } from '../../hooks/usePosts';
 import { useProjects } from '../../hooks/useProjects';
 import { useScripts } from '../../hooks/useScripts';
 import { hookFrameworks, platforms } from '../../types/hooks';
+import type { PublishSet } from '../../types/publishing';
 import {
   resultLimits,
   type PostedVideo,
@@ -111,6 +113,26 @@ const filledFrom = (form: Form, { fields }: VideoSource): Form => ({
   entryId: fields.entryId ?? '',
 });
 
+/**
+ * The post the texts of a script tell about: the one on the app the form
+ * names, or else the first that isn't among the results yet.
+ */
+const postedIn = (
+  { versions }: PublishSet,
+  { platform, scriptId }: Form,
+  videos: readonly PostedVideo[],
+): Pick<Form, 'platform' | 'day' | 'url'> | undefined => {
+  const posts = versions.flatMap(({ id, posted }) =>
+    posted &&
+    !videos.some(
+      (video) => video.scriptId === scriptId && video.platform === id,
+    )
+      ? [{ platform: id, ...posted }]
+      : [],
+  );
+  return posts.find((post) => post.platform === platform) ?? posts[0];
+};
+
 type Problems = Partial<
   Record<'title' | 'day' | 'url' | 'seconds' | 'known', string>
 >;
@@ -133,23 +155,35 @@ export function VideoDialog({
   const [form, setForm] = useState(before);
   const [source, setSource] = useState('');
   const [awaited, setAwaited] = useState(sourceId);
+  /** The script whose post texts may say when and where it was posted. */
+  const [asked, setAsked] = useState('');
+  const { data: texts } = usePosts({ kind: 'script', id: asked }, asked !== '');
   const [problems, setProblems] = useState<Problems>({});
   const [saving, setSaving] = useState(false);
   const [open, setOpen] = useState(!isNew);
   const moreId = useId();
   const set = (change: Partial<Form>): void => {
     setForm((current) => ({ ...current, ...change }));
+    // What is typed meanwhile counts more than what is still on its way.
+    setAsked('');
     setProblems({});
   };
   const takeFrom = (id: string): void => {
     const found = sources.find(id);
     setSource(id);
-    if (found) set(filledFrom(form, found));
+    if (!found) return;
+    set(filledFrom(form, found));
+    setAsked(found.fields.scriptId ?? '');
   };
   // Opened by a link: the work it names may arrive a moment later.
   if (awaited && sources.find(awaited)) {
     setAwaited('');
     takeFrom(awaited);
+  }
+  if (asked && texts !== undefined) {
+    setAsked('');
+    const post = texts && postedIn(texts, form, videos);
+    if (post) set(post);
   }
 
   const known = indexVideos(videos.filter(({ id }) => id !== video.id)).find({

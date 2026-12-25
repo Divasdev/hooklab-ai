@@ -72,7 +72,7 @@ function Line({
               <button
                 type="button"
                 onClick={() => onAdd(entry)}
-                aria-label={`Add "${entry.title}" to your results`}
+                aria-label={`Add it: ${entry.title}`}
                 className={quietButton}
               >
                 <Plus size={15} aria-hidden="true" />

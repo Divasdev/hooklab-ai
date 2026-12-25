@@ -103,14 +103,22 @@ export const useVideoSources = (
         )
         .map(fromEntry),
       script: (scripts ?? []).map(fromScript),
-      project: (projects.data ?? []).map((project) =>
-        source('project', project.id, {
-          title: project.title,
+      project: (projects.data ?? []).map((project) => {
+        // The script it was filmed from says more, when it is clear which.
+        const own = (scripts ?? []).filter(
+          ({ projectId }) => projectId === project.id,
+        );
+        const script =
+          own.find(({ status }) => status === 'approved') ??
+          (own.length === 1 ? own[0] : undefined);
+        return source('project', project.id, {
           platform: project.platform,
           hook: finalHooks?.[project.id] ?? '',
+          ...(script ? fromScript(script).fields : {}),
+          title: project.title,
           projectId: project.id,
-        }),
-      ),
+        });
+      }),
       hook: savedHooks.map((hook) =>
         source('hook', hook.id, {
           title: hook.text,

@@ -319,7 +319,7 @@ const account = async (width) => {
   );
   assert.equal(rows.length, 1);
   await page.goto(home);
-  await button('Add "Planned and posted" to your results').click();
+  await button('Add it: Planned and posted').click();
   const dialog = page.getByRole('dialog', { name: 'Add a posted video' });
   await eventually(async () =>
     assert.equal(

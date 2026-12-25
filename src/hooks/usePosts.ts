@@ -51,12 +51,13 @@ const useStorage = (): PostStorage => {
 };
 
 /** The texts of a script or a transcript. Null: a script has none yet. */
-export const usePosts = (source: PostSource) => {
+export const usePosts = (source: PostSource, enabled = true) => {
   const userId = useWorkspaceId();
   const storage = useStorage();
   return useQuery({
     queryKey: cloudKeys.posts(userId, source),
     queryFn: () => storage.load(source),
+    enabled,
     ...always,
   });
 };
