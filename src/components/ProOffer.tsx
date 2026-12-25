@@ -1,10 +1,14 @@
 import { ArrowUpRight, Check, LoaderCircle } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 
 import { site } from '../config/site';
 import { useAccount } from '../hooks/useAccount';
 import { joinWaitlist } from '../utils/account';
 import { trackEvent } from '../utils/analytics';
+
+const bigButton =
+  'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-amber px-5 font-display text-base font-semibold text-bg transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber';
 
 interface ProOfferProps {
   /** Where the offer is shown; recorded with waitlist sign-ups. */
@@ -12,9 +16,9 @@ interface ProOfferProps {
 }
 
 /**
- * The way into Pro, whichever one is switched on: a payment link when
- * VITE_PRO_CHECKOUT_URL is set, otherwise the waitlist when the server can
- * store emails, otherwise a plain "not open yet".
+ * The way into Pro, whichever one is switched on: a subscription when payments
+ * are set up, a payment link when VITE_PRO_CHECKOUT_URL is set, otherwise the
+ * waitlist when the server can store emails, otherwise a plain "not open yet".
  */
 export function ProOffer({ source }: ProOfferProps) {
   const { status } = useAccount();
@@ -24,6 +28,18 @@ export function ProOffer({ source }: ProOfferProps) {
   const [error, setError] = useState<string | null>(null);
   const emailId = useId();
 
+  if (status?.billingOpen) {
+    return (
+      <Link
+        to="/app/you#plan"
+        onClick={() => trackEvent('pro_interest', { source })}
+        className={bigButton}
+      >
+        See the price and get Pro
+      </Link>
+    );
+  }
+
   if (site.checkoutUrl) {
     return (
       <div>
@@ -32,7 +48,7 @@ export function ProOffer({ source }: ProOfferProps) {
           target="_blank"
           rel="noopener"
           onClick={() => trackEvent('pro_interest', { source })}
-          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-amber px-5 font-display text-base font-semibold text-bg transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
+          className={bigButton}
         >
           Get Pro
           <ArrowUpRight size={18} aria-hidden="true" />
