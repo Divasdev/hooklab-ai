@@ -10,7 +10,9 @@ import {
 import type { LocalStore } from '../utils/localStore';
 import { getTheme, setTheme } from '../utils/theme';
 import { profileStore } from '../utils/workspace';
+import { useAccount } from './useAccount';
 import { useDna, usePreferences, useSavePreferences } from './useAccountData';
+import { useResults } from './useResults';
 import { useVoiceSync } from './useVoiceSync';
 
 const put = <T>(store: LocalStore<T>, next: T): void => {
@@ -31,6 +33,8 @@ export function useAccountSync(): boolean {
   const [ready, setReady] = useState(false);
   const answered = !dna.isPending && !preferences.isPending;
   useVoiceSync();
+  // Only Pro sends what did well, from whichever page is opened first.
+  useResults(useAccount().status?.plan === 'pro');
 
   useEffect(() => {
     if (dna.data && preferences.data) {

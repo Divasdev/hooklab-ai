@@ -339,7 +339,30 @@ const account = async (width) => {
 
   // Another device has it too, and back in the browser it is gone from there.
   const second = await open(1024);
+  await supabase.db.query(
+    `update public.creator_profiles set creator_type = 'travel',
+       niche = 'budget trips', preferred_platforms = '{Instagram Reels}',
+       preferred_languages = '{English}'
+     where user_id = (select id from auth.users where email = $1)`,
+    [email],
+  );
   await second.signIn(email);
+  // Also when it opens another page first: Pro is told what did well.
+  await second.page.evaluate(
+    (key) => localStorage.setItem('hooklab_license_key', key),
+    await site.createProKey(),
+  );
+  const sent = second.page.waitForRequest(
+    (request) =>
+      request.url().endsWith('/api/studio') && request.method() === 'POST',
+  );
+  await second.page.goto('/app/ask', { waitUntil: 'networkidle' });
+  await second.box('Your question').fill('What should I film next?');
+  await second.button('Send').click();
+  assert.equal(
+    (await sent).postDataJSON().creator.reasons?.[0],
+    '“Question hook” openings did well: 3 of 4',
+  );
   await second.page.goto(`${home}&view=videos`);
   await second.row(/^Planned and posted/).waitFor();
   await second.fits('second-device');

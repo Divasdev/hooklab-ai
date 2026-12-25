@@ -59,7 +59,7 @@ export interface Results {
  * Posted videos and their numbers, of whoever is using the app. They are a
  * person's own: with a team open there are none, and none of them reach its AI.
  */
-export function useResults(): Results {
+export function useResults(isWanted = true): Results {
   const userId = useAccountId();
   const isPersonal = useTeamId() === null;
   const client = useQueryClient();
@@ -70,7 +70,7 @@ export function useResults(): Results {
   const { data, error, refetch } = useQuery({
     queryKey: cloudKeys.results(userId),
     queryFn: cloudResults.list,
-    enabled: inAccount && isPersonal,
+    enabled: isWanted && inAccount && isPersonal,
   });
 
   useEffect(carryOverResults, [userId]);
