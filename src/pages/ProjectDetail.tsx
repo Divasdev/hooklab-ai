@@ -14,6 +14,7 @@ import { Notice } from '../components/Notice';
 import { AutosaveField } from '../components/projects/AutosaveField';
 import { EditableTitle } from '../components/projects/EditableTitle';
 import ProjectDialog from '../components/projects/ProjectDialog';
+import { NextStepButton } from '../components/projects/NextStepButton';
 import { ProjectHooks } from '../components/projects/ProjectHooks';
 import { ProjectIdeas } from '../components/projects/ProjectIdeas';
 import { ProjectScripts } from '../components/projects/ProjectScripts';
@@ -40,7 +41,12 @@ import { projectPath } from '../config/routes';
 import { contentTypeLabels, statusLabels } from '../data/projects';
 import { useTeamId } from '../hooks/useAccountData';
 import { usePageMeta } from '../hooks/usePageMeta';
-import { useProject, useProjectActions } from '../hooks/useProjects';
+import {
+  useProject,
+  useProjectActions,
+  useProjectHooks,
+} from '../hooks/useProjects';
+import { useScripts } from '../hooks/useScripts';
 import { useCan } from '../hooks/useTeams';
 import { CloudError, cloudMessage } from '../services/cloud';
 import {
@@ -51,6 +57,7 @@ import {
   type ProjectStatus,
 } from '../types/projects';
 import type { OpenCreate } from '../utils/handoff';
+import { nextStep } from '../utils/projectStep';
 import { describeTime, projectHandoff } from '../utils/projects';
 import { scriptFromProject, type OpenScript } from '../utils/scripts';
 import { showToast } from '../utils/toast';
@@ -89,16 +96,15 @@ function ProjectView({
       showToast(cloudMessage(error), { tone: 'problem' }),
     );
 
-  const writeHooks = (
-    <button
-      type="button"
-      onClick={() => onCreate(projectHandoff(project))}
-      className={primaryButton}
-    >
-      <Scissors size={17} aria-hidden="true" />
-      Generate hooks
-    </button>
-  );
+  const scripts = useScripts();
+  const hooks = useProjectHooks(project.id);
+  const finalHook =
+    hooks.data?.find(({ isSelected }) => isSelected)?.text ?? '';
+  // Not before both are known, or the button would change under a finger.
+  const step =
+    scripts.isPending || hooks.isPending
+      ? null
+      : nextStep(project, scripts.data ?? [], finalHook);
 
   return (
     <div>
@@ -121,7 +127,14 @@ function ProjectView({
           <ProjectDeal projectId={project.id} />
         </div>
         <div className="flex items-center gap-1">
-          {writeHooks}
+          {step ? (
+            <NextStepButton
+              {...{ project, step, finalHook, onCreate, onScript }}
+              className={primaryButton}
+            />
+          ) : (
+            <Skeleton className="h-11 w-40" />
+          )}
           <button
             type="button"
             aria-label="Favourite"
@@ -172,12 +185,29 @@ function ProjectView({
           {project.teamId ? <Assignments projectId={project.id} /> : null}
           <ProjectScripts
             projectId={project.id}
-            onNew={(hook) => onScript(scriptFromProject(project, hook))}
+            onNew={
+              // The button at the top is already this one.
+              step?.kind === 'script'
+                ? undefined
+                : (hook) => onScript(scriptFromProject(project, hook))
+            }
           />
           <section aria-labelledby="project-hooks" className="min-w-0">
-            <h2 id="project-hooks" className={`${sectionTitle} mb-1`}>
-              Hooks
-            </h2>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-x-4">
+              <h2 id="project-hooks" className={sectionTitle}>
+                Hooks
+              </h2>
+              {step && step.kind !== 'hooks' ? (
+                <button
+                  type="button"
+                  onClick={() => onCreate(projectHandoff(project))}
+                  className={quietButton}
+                >
+                  <Scissors size={16} aria-hidden="true" />
+                  Generate hooks
+                </button>
+              ) : null}
+            </div>
             <ProjectHooks
               projectId={project.id}
               empty={

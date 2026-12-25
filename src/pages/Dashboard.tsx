@@ -19,6 +19,7 @@ import { Link } from 'react-router-dom';
 
 import { Notice } from '../components/Notice';
 import { EntryStatus } from '../components/calendar/EntryStatus';
+import { NextStepButton } from '../components/projects/NextStepButton';
 import { StatusBadge } from '../components/projects/StatusBadge';
 import { ScriptItem } from '../components/scripts/ScriptList';
 import { TeamNews, TeamTasks } from '../components/team/TeamHome';
@@ -40,7 +41,7 @@ import { useCalendar, useCalendarZone, useToday } from '../hooks/useCalendar';
 import { useHistory } from '../hooks/useHistory';
 import { useHookActions } from '../hooks/useHookActions';
 import { useLocalStore } from '../hooks/useLocalStore';
-import { useProjects } from '../hooks/useProjects';
+import { useFinalHooks, useProjects } from '../hooks/useProjects';
 import { useSavedHooks } from '../hooks/useSavedHooks';
 import { useScripts } from '../hooks/useScripts';
 import { useCan, useTeam } from '../hooks/useTeams';
@@ -51,7 +52,8 @@ import { formatDay } from '../utils/dates';
 import type { OpenCreate } from '../utils/handoff';
 import { openSteps } from '../utils/plannedSteps';
 import { placeEntries } from '../utils/planEntries';
-import { describeTime, projectHandoff } from '../utils/projects';
+import { nextStep } from '../utils/projectStep';
+import { describeTime } from '../utils/projects';
 import type { SavedHook } from '../utils/savedHooks';
 import type { OpenScript } from '../utils/scripts';
 import { formatTime, weekOf } from '../utils/timeZone';
@@ -153,12 +155,8 @@ function StartBox({
   );
 }
 
+/** What needs a hook that exists already, so it isn't among the buttons above. */
 const quickLinks: Array<{ to: string; label: string; Icon: LucideIcon }> = [
-  {
-    to: '/studio/hooks?mode=generate',
-    label: 'Generate hooks',
-    Icon: Scissors,
-  },
   { to: '/studio/hooks?mode=roast', label: 'Roast a hook', Icon: Flame },
   { to: '/studio/hooks?mode=compare', label: 'Compare hooks', Icon: Scale },
 ];
@@ -190,16 +188,28 @@ function Block({
   );
 }
 
-function ContinueWorking({ onCreate }: { onCreate: OpenCreate }) {
+function ContinueWorking({
+  onCreate,
+  onScript,
+}: {
+  onCreate: OpenCreate;
+  onScript: OpenScript;
+}) {
   const canWrite = useCan()('work.write');
   const { data, error, isPending, isFetching, refetch } = useProjects();
-  const recent = data?.filter((project) => !project.archivedAt).slice(0, 5);
+  const scripts = useScripts();
+  const finalHooks = useFinalHooks();
+  const known = !scripts.isPending && !finalHooks.isPending;
+  const current = data?.filter((project) => !project.archivedAt);
+  const recent = current
+    ?.filter(({ status }) => status !== 'published')
+    .slice(0, 5);
 
   return (
     <Block
       title="Continue working"
       link={
-        recent && recent.length > 0
+        current && current.length > 0
           ? { to: '/projects', label: 'All projects' }
           : undefined
       }
@@ -247,15 +257,18 @@ function ContinueWorking({ onCreate }: { onCreate: OpenCreate }) {
                 </p>
               </div>
               <StatusBadge project={project} />
-              {canWrite ? (
-                <button
-                  type="button"
-                  aria-label={`Resume ${project.title}`}
-                  onClick={() => onCreate(projectHandoff(project))}
+              {canWrite && known ? (
+                <NextStepButton
+                  {...{ project, onCreate, onScript }}
+                  step={nextStep(
+                    project,
+                    scripts.data ?? [],
+                    finalHooks.data?.[project.id] ?? '',
+                  )}
+                  finalHook={finalHooks.data?.[project.id] ?? ''}
+                  inList
                   className={secondaryButton}
-                >
-                  Resume
-                </button>
+                />
               ) : null}
             </li>
           ))}
@@ -516,21 +529,13 @@ export default function Dashboard({
                       {label}
                     </Link>
                   ))}
-                  <button
-                    type="button"
-                    onClick={() => onNewProject()}
-                    className={quietButton}
-                  >
-                    <FolderPlus size={16} aria-hidden="true" />
-                    New project
-                  </button>
                 </div>
               </nav>
             </div>
           ) : null}
           {team ? <TeamTasks /> : null}
           <ThisWeek />
-          <ContinueWorking onCreate={onCreate} />
+          <ContinueWorking onCreate={onCreate} onScript={onScript} />
           <RecentScripts />
           {/* Saved hooks and past runs are personal, so a team's home has none. */}
           {team ? null : <SavedHooks />}

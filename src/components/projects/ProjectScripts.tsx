@@ -15,7 +15,7 @@ export function ProjectScripts({
 }: {
   projectId: string;
   /** Starts a script, with the final hook when one is chosen. */
-  onNew: (hook: string) => void;
+  onNew?: (hook: string) => void;
 }) {
   const { data, error, isPending, refetch } = useScripts();
   const { data: hooks } = useProjectHooks(projectId);
@@ -28,14 +28,16 @@ export function ProjectScripts({
         <h2 id="project-scripts" className={sectionTitle}>
           Script
         </h2>
-        <button
-          type="button"
-          onClick={() => onNew(final)}
-          className={scripts?.length ? quietButton : secondaryButton}
-        >
-          <Plus size={16} aria-hidden="true" />
-          {scripts?.length ? 'Another script' : 'Write script'}
-        </button>
+        {onNew ? (
+          <button
+            type="button"
+            onClick={() => onNew(final)}
+            className={scripts?.length ? quietButton : secondaryButton}
+          >
+            <Plus size={16} aria-hidden="true" />
+            {scripts?.length ? 'Another script' : 'Write script'}
+          </button>
+        ) : null}
       </div>
       {isPending ? (
         <SkeletonRows label="Loading the script" />

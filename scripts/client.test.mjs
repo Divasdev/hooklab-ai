@@ -36,6 +36,7 @@ const bundle = await build({
       export * from './src/utils/guestPosts.ts';
       export * from './src/utils/planEntries.ts';
       export * from './src/utils/plannedSteps.ts';
+      export * from './src/utils/projectStep.ts';
       export * from './src/utils/weekBuilder.ts';
       export * from './src/utils/draft.ts';
       export * from './src/utils/ideas.ts';
@@ -546,6 +547,49 @@ const keep = (tab, number) =>
   await reloaded.guestScripts.remove(restored.id);
   assert.equal(reloaded.guestPostsStore.get().length, 0);
   assert.equal(reloaded.guestCalendarStore.get()[0].scriptId, null);
+}
+
+// --- What a project needs next ------------------------------------------------
+{
+  const { nextStep } = await openTab();
+  const step = (project, scripts = [], finalHook = '') =>
+    nextStep(
+      { id: 'p1', status: 'idea', teamId: null, ...project },
+      scripts.map((status, index) => ({
+        id: `s${index}`,
+        projectId: 'p1',
+        status,
+      })),
+      finalHook,
+    );
+  assert.equal(step({}).label, 'Generate hooks');
+  assert.equal(step({}, [], 'My bill').label, 'Write script');
+  // Whoever started with the script isn't sent back to the hooks.
+  assert.match(step({}, ['draft']).to, /script=s0$/);
+  assert.equal(step({}, ['draft', 'approved']).label, 'Film it');
+  assert.match(step({}, ['draft', 'approved']).to, /s1/);
+  assert.equal(
+    step({ status: 'recorded' }, ['approved']).label,
+    'Write post texts',
+  );
+  assert.equal(
+    step({ status: 'published' }, ['approved']).label,
+    'Add its results',
+  );
+  // Results are personal, so a team's project goes on with its texts.
+  assert.equal(
+    step({ status: 'published', teamId: 't1' }, ['approved']).label,
+    'Write post texts',
+  );
+  // Another project's script says nothing about this one.
+  assert.equal(
+    nextStep(
+      { id: 'p1', status: 'idea', teamId: null },
+      [{ id: 's9', projectId: 'p2', status: 'approved' }],
+      '',
+    ).label,
+    'Generate hooks',
+  );
 }
 
 // --- Nothing private leaves the browser on the free plan ----------------------
