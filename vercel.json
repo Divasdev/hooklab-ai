@@ -12,6 +12,9 @@
     "api/studio.ts": {
       "maxDuration": 60
     },
+    "api/research.ts": {
+      "maxDuration": 20
+    },
     "api/og.ts": {
       "includeFiles": "src/server/fonts/*.woff"
     }
@@ -58,6 +61,10 @@
       "destination": "/app/index.html"
     },
     {
+      "source": "/studio/scripts",
+      "destination": "/app/index.html"
+    },
+    {
       "source": "/projects",
       "destination": "/app/index.html"
     },
@@ -66,11 +73,31 @@
       "destination": "/app/index.html"
     },
     {
+      "source": "/deals",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/deals/:dealId",
+      "destination": "/app/index.html"
+    },
+    {
       "source": "/creator-profile",
       "destination": "/app/index.html"
     },
     {
       "source": "/settings",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/team",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/join",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/review",
       "destination": "/app/index.html"
     }
   ],
@@ -89,6 +116,15 @@
         {
           "key": "Referrer-Policy",
           "value": "strict-origin-when-cross-origin"
+        }
+      ]
+    },
+    {
+      "source": "/(join|review)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
         }
       ]
     }

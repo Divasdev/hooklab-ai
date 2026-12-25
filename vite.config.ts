@@ -3,15 +3,21 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 import { handleAccountRequest } from './src/server/account.js';
+import {
+  handleBillingRequest,
+  receiveWebhook,
+} from './src/server/billing/routes.js';
 import { handleHealthRequest } from './src/server/health.js';
 import { acceptMethod, getModelConfig, sendJson } from './src/server/http.js';
 import type { ModelConfig } from './src/server/http.js';
+import { handleResearchRequest } from './src/server/research.js';
+import { handleTeamRequest } from './src/server/team.js';
 import {
   handleMeteredRequest,
   type MeteredRoute,
 } from './src/server/routes.js';
 
-const readRequestBody = async (request: IncomingMessage): Promise<unknown> => {
+const readRawBody = async (request: IncomingMessage): Promise<Buffer> => {
   const chunks: Uint8Array[] = [];
 
   for await (const chunk of request) {
@@ -22,7 +28,11 @@ const readRequestBody = async (request: IncomingMessage): Promise<unknown> => {
     }
   }
 
-  const rawBody = Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+};
+
+const readRequestBody = async (request: IncomingMessage): Promise<unknown> => {
+  const rawBody = (await readRawBody(request)).toString('utf8');
 
   if (!rawBody) {
     return {};
@@ -52,6 +62,26 @@ const localApiPlugin = (config: ModelConfig): Plugin => ({
         await handleHealthRequest(request, response);
         return;
       }
+      if (path === '/api/billing-webhook') {
+        const { status, reply } = await receiveWebhook(
+          await readRawBody(request),
+          (name) => {
+            const value = request.headers[name];
+            return typeof value === 'string' ? value : null;
+          },
+        );
+        sendJson(response, status, reply);
+        return;
+      }
+      if (path === '/api/billing') {
+        if (!acceptMethod(request, response, ['GET', 'POST'])) return;
+        const body =
+          request.method === 'POST'
+            ? await readRequestBody(request).catch(() => null)
+            : {};
+        await handleBillingRequest(request, response, body);
+        return;
+      }
       if (path === '/api/account') {
         if (!acceptMethod(request, response, ['GET', 'POST'])) return;
         const body =
@@ -59,6 +89,21 @@ const localApiPlugin = (config: ModelConfig): Plugin => ({
             ? await readRequestBody(request).catch(() => null)
             : {};
         await handleAccountRequest(request, response, body);
+        return;
+      }
+      if (path === '/api/research') {
+        await handleResearchRequest(request, response, () =>
+          readRequestBody(request),
+        );
+        return;
+      }
+      if (path === '/api/team') {
+        if (!acceptMethod(request, response, ['GET', 'POST'])) return;
+        const body =
+          request.method === 'POST'
+            ? await readRequestBody(request).catch(() => null)
+            : {};
+        await handleTeamRequest(request, response, body);
         return;
       }
       await handleMeteredRequest(
@@ -76,6 +121,10 @@ const localApiPlugin = (config: ModelConfig): Plugin => ({
       if (
         path !== '/api/account' &&
         path !== '/api/health' &&
+        path !== '/api/research' &&
+        path !== '/api/billing' &&
+        path !== '/api/billing-webhook' &&
+        path !== '/api/team' &&
         !(path in meteredRoutes)
       ) {
         next();
@@ -108,6 +157,27 @@ const serverEnvKeys = [
   'AI_PROVIDER',
   'ANTHROPIC_API_KEY',
   'CLAUDE_MODEL',
+  'RESEARCH_READER_ENABLED',
+  'RESEARCH_SIGNING_SECRET',
+  'RESEARCH_USER_AGENT',
+  'VITE_SUPABASE_URL',
+  'VITE_SUPABASE_PUBLISHABLE_KEY',
+  'SUPABASE_SECRET_KEY',
+  'RAZORPAY_KEY_ID',
+  'RAZORPAY_KEY_SECRET',
+  'RAZORPAY_WEBHOOK_SECRET',
+  'RAZORPAY_WEBHOOK_SECRET_PREVIOUS',
+  'RAZORPAY_PLAN_MONTHLY',
+  'RAZORPAY_PLAN_YEARLY',
+  'BILLING_MONTHLY_AMOUNT',
+  'BILLING_YEARLY_AMOUNT',
+  'BILLING_CURRENCY',
+  'BILLING_GRACE_DAYS',
+  'ALLOW_LIVE_PAYMENTS',
+  'MAIL_PROVIDER',
+  'RESEND_API_KEY',
+  'MAIL_FROM',
+  'MAIL_SITE_URL',
 ];
 
 export default defineConfig(({ mode }) => {

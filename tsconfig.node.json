@@ -19,6 +19,9 @@
     "api/**/*.ts",
     "src/server/**/*.ts",
     "src/types/**/*.ts",
-    "src/utils/shareLink.ts"
+    "src/utils/numbers.ts",
+    "src/utils/shareLink.ts",
+    "src/utils/shotKit.ts",
+    "src/utils/speakTime.ts"
   ]
 }
