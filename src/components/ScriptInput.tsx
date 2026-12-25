@@ -1,4 +1,9 @@
-import type { HookLanguage, Mode } from '../types/hooks';
+import {
+  maxScriptLength,
+  minScriptLength,
+  type HookLanguage,
+  type Mode,
+} from '../types/hooks';
 
 interface ScriptInputProps {
   value: string;
@@ -16,7 +21,7 @@ const placeholders: Record<HookLanguage, string> = {
   Hindi: 'अपनी वीडियो स्क्रिप्ट या आइडिया यहाँ लिखें...',
 };
 
-const roastPlaceholders: Record<HookLanguage, string> = {
+const hookPlaceholders: Record<HookLanguage, string> = {
   English: 'Paste your existing hook here...',
   Hinglish: 'Apna existing hook yahan paste karo...',
   Hindi: 'अपना मौजूदा हुक यहाँ पेस्ट करें...',
@@ -38,8 +43,8 @@ export function ScriptInput({
   disabled = false,
 }: ScriptInputProps) {
   const placeholder =
-    mode === 'roast' ? roastPlaceholders[language] : placeholders[language];
-  const minLength = mode === 'roast' ? 5 : 20;
+    mode === 'generate' ? placeholders[language] : hookPlaceholders[language];
+  const minLength = minScriptLength[mode];
 
   if (mode === 'compare') {
     return (
@@ -98,7 +103,7 @@ export function ScriptInput({
       </label>
       {value.trim().length > 0 && (
         <span className="mt-1 block text-right text-xs tabular-nums text-secondary">
-          {value.trim().length} of 3000
+          {value.trim().length} of {maxScriptLength}
         </span>
       )}
     </div>

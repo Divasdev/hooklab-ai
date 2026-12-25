@@ -2,12 +2,12 @@ import { Clapperboard, Mic, RotateCcw, Square, Type, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useDialogFocus } from '../hooks/useDialogFocus';
-import type { HookResult, HookWindow } from '../types/hooks';
 import { speakFit } from '../utils/speakTime';
 
 interface SayItPracticeProps {
-  hook: HookResult | null;
-  hookWindow: HookWindow;
+  /** What to read. Null keeps it closed. */
+  line: { text: string; on_screen_text?: string; visual?: string } | null;
+  seconds: number;
   onClose: () => void;
   onPracticed?: (fit: ReturnType<typeof speakFit>) => void;
 }
@@ -16,10 +16,10 @@ type Phase = 'ready' | 'countdown' | 'speaking' | 'done';
 
 const countdownFrom = 3;
 
-// Teleprompter plus stopwatch: read the hook aloud and see if it fits the window.
+// Teleprompter plus stopwatch: read it aloud and see if it fits the time.
 export function SayItPractice({
-  hook,
-  hookWindow,
+  line,
+  seconds: target,
   onClose,
   onPracticed,
 }: SayItPracticeProps) {
@@ -29,7 +29,7 @@ export function SayItPractice({
   const [elapsed, setElapsed] = useState(0);
   const startedAt = useRef(0);
   const frame = useRef(0);
-  const isOpen = hook !== null;
+  const isOpen = line !== null;
 
   const close = useCallback(() => {
     cancelAnimationFrame(frame.current);
@@ -57,7 +57,7 @@ export function SayItPractice({
       const seconds = (performance.now() - startedAt.current) / 1000;
       setElapsed(seconds);
       // Stop on its own well past the window so a forgotten run doesn't spin.
-      if (seconds >= hookWindow * 3) {
+      if (seconds >= target * 3) {
         setPhase('done');
         return;
       }
@@ -65,9 +65,9 @@ export function SayItPractice({
     };
     frame.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame.current);
-  }, [phase, hookWindow]);
+  }, [phase, target]);
 
-  if (!hook) return null;
+  if (!line) return null;
 
   const start = (): void => {
     setElapsed(0);
@@ -80,13 +80,13 @@ export function SayItPractice({
     const seconds = (performance.now() - startedAt.current) / 1000;
     setElapsed(seconds);
     setPhase('done');
-    onPracticed?.(speakFit(seconds, hookWindow));
+    onPracticed?.(speakFit(seconds, target));
   };
 
   const rounded = Math.round(elapsed * 10) / 10;
-  const fit = speakFit(elapsed, hookWindow);
-  const progress = Math.min(elapsed / hookWindow, 1);
-  const over = elapsed > hookWindow;
+  const fit = speakFit(elapsed, target);
+  const progress = Math.min(elapsed / target, 1);
+  const over = elapsed > target;
 
   return (
     <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 md:items-center md:p-6">
@@ -95,11 +95,11 @@ export function SayItPractice({
         role="dialog"
         aria-modal="true"
         aria-label="Practice saying this hook"
-        className="flex w-full max-w-2xl flex-col bg-surface p-5 shadow-panel motion-safe:animate-cardIn md:rounded-xl md:border md:border-white/10 md:p-8"
+        className="flex max-h-dvh w-full max-w-2xl flex-col bg-surface p-5 shadow-panel motion-safe:animate-cardIn md:rounded-xl md:border md:border-white/10 md:p-8"
       >
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm font-semibold text-primary">
-            Say it out loud · {hookWindow} sec window
+            Say it out loud · {target} sec window
           </p>
           <button
             type="button"
@@ -111,28 +111,26 @@ export function SayItPractice({
           </button>
         </div>
 
-        <div className="flex flex-1 flex-col justify-center py-8">
-          {hook.on_screen_text ? (
+        <div className="flex min-h-0 flex-1 flex-col justify-center py-8">
+          {line.on_screen_text ? (
             <p className="mb-4 inline-flex items-center gap-2 self-start rounded-md bg-bg/60 px-3 py-1.5 text-sm font-semibold text-cyan">
               <Type size={14} aria-hidden="true" />
-              {hook.on_screen_text}
+              {line.on_screen_text}
             </p>
           ) : null}
           <p
-            className={`break-words font-display text-[clamp(1.75rem,6vw,2.75rem)] font-semibold leading-[1.1] transition-colors ${
-              phase === 'speaking' ? 'text-primary' : 'text-primary/85'
-            }`}
+            className={`break-words font-display transition-colors text-[clamp(1.75rem,6vw,2.75rem)] font-semibold leading-[1.1] ${phase === 'speaking' ? 'text-primary' : 'text-primary/85'}`}
           >
-            {hook.text}
+            {line.text}
           </p>
-          {hook.visual ? (
+          {line.visual ? (
             <p className="mt-4 flex gap-2 text-sm leading-6 text-secondary">
               <Clapperboard
                 size={15}
                 className="mt-1 shrink-0 text-cyan"
                 aria-hidden="true"
               />
-              {hook.visual}
+              {line.visual}
             </p>
           ) : null}
         </div>
@@ -143,7 +141,7 @@ export function SayItPractice({
             role="progressbar"
             aria-label="Time used"
             aria-valuemin={0}
-            aria-valuemax={hookWindow}
+            aria-valuemax={target}
             aria-valuenow={rounded}
           >
             <div
@@ -183,7 +181,7 @@ export function SayItPractice({
                 </span>
                 <span className="mt-1 block text-sm text-secondary">
                   {fit === 'over'
-                    ? `${(rounded - hookWindow).toFixed(1)}s over. Try the "Shorter" rewrite or speed up the opening words.`
+                    ? `${(rounded - target).toFixed(1)}s over. Try the "Shorter" rewrite or speed up the opening words.`
                     : fit === 'tight'
                       ? 'Fits, but only just. Leave room for a beat before the next line.'
                       : 'Fits with room to spare.'}

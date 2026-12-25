@@ -7,9 +7,14 @@ import {
   FileText,
   ImageDown,
   Link2,
+  ListChecks,
   LoaderCircle,
+  Lock,
+  LockOpen,
   Mic,
   MoreHorizontal,
+  Pencil,
+  RefreshCw,
   RotateCcw,
   Send,
   ThumbsDown,
@@ -20,18 +25,17 @@ import {
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { badHookReasons, type BadHookReason } from '../types/events';
-import type {
-  HookResult,
-  HookWindow,
-  Platform,
-  RewriteDirection,
-} from '../types/hooks';
+import type { HookResult, HookWindow, Platform } from '../types/hooks';
 import { estimateSpeakSeconds, speakFit } from '../utils/speakTime';
+import { maxInstructionLength } from '../types/hooks';
+import type { RewriteWish } from '../hooks/useHookSet';
 import { GradeBreakdown } from './GradeBreakdown';
+import { HookEditor } from './HookEditor';
 import { NumberWarning } from './NumberWarning';
 import { useHookActions } from '../hooks/useHookActions';
 import { Reveal } from './Reveal';
 import { RewriteChips } from './RewriteChips';
+import { field, plainIconButton, quietButton, secondaryButton } from './styles';
 
 interface HookCardProps {
   hook: HookResult;
@@ -42,15 +46,25 @@ interface HookCardProps {
   isRewriting: boolean;
   isExpanding: boolean;
   expandError?: string;
-  onRewrite: (direction: RewriteDirection) => void;
+  onRewrite: (wish: RewriteWish) => void;
+  onEdit: (text: string) => void;
   onUndo: () => void;
   onExpand: () => void;
   onPractice: () => void;
   saved: boolean;
   onSave: () => void;
   posted: boolean;
-  onPosted: () => void;
+  /** Left out where results aren't kept. */
+  onPosted?: () => void;
   onBad: (reason: BadHookReason) => void;
+  /** Stays as it is when new hooks are cut. */
+  locked: boolean;
+  onLock: () => void;
+  shortlisted: boolean;
+  onShortlist: () => void;
+  onScript: () => void;
+  /** Only the words and buttons; the reasoning opens on demand. */
+  compact?: boolean;
   /** For accounts: puts the hook in a project. */
   projectControl?: ReactNode;
 }
@@ -79,6 +93,13 @@ export function HookCard({
   isExpanding,
   expandError,
   onRewrite,
+  onEdit,
+  locked,
+  onLock,
+  shortlisted,
+  onShortlist,
+  onScript,
+  compact = false,
   onUndo,
   onExpand,
   onPractice,
@@ -93,7 +114,14 @@ export function HookCard({
   const [panel, setPanel] = useState<Panel>(null);
   // On phones only the best pick opens with its reasoning; ten full cards
   // make a very long scroll. Wider screens always show everything.
-  const [detailsOpen, setDetailsOpen] = useState(hook.best_pick);
+  const [detailsOpen, setDetailsOpen] = useState(hook.best_pick && !compact);
+  const [editing, setEditing] = useState(false);
+  const [instruction, setInstruction] = useState('');
+  const editRef = useRef<HTMLButtonElement>(null);
+  const closeEditor = (): void => {
+    setEditing(false);
+    window.requestAnimationFrame(() => editRef.current?.focus());
+  };
   // Which wording was reported, so a rewrite can be reported again.
   const [reportedText, setReportedText] = useState('');
   const [askingReason, setAskingReason] = useState(false);
@@ -130,6 +158,36 @@ export function HookCard({
         ? `tight for ${hookWindow}s`
         : `fits ${hookWindow}s`;
 
+  const nextSteps = (
+    <div className="-mx-2 mt-2 flex flex-wrap items-center">
+      <button type="button" onClick={onScript} className={quietButton}>
+        <FileText size={16} aria-hidden="true" />
+        Write script
+      </button>
+      <button
+        ref={editRef}
+        type="button"
+        disabled={editing || isRewriting}
+        onClick={() => setEditing(true)}
+        className={quietButton}
+      >
+        <Pencil size={15} aria-hidden="true" />
+        Edit
+      </button>
+      <button
+        type="button"
+        aria-pressed={shortlisted}
+        title="Pick two hooks to put side by side"
+        onClick={onShortlist}
+        className={quietButton}
+      >
+        <ListChecks size={16} aria-hidden="true" />
+        {shortlisted ? 'Shortlisted' : 'Shortlist'}
+      </button>
+      {projectControl}
+    </div>
+  );
+
   const cardStyle = hook.best_pick
     ? {
         boxShadow: '0 0 0 1.5px var(--accent-amber), var(--shadow-amber-glow)',
@@ -141,27 +199,47 @@ export function HookCard({
       className="relative flex min-w-0 flex-col rounded-lg border border-white/10 bg-surface p-4 shadow-panel motion-safe:opacity-0 motion-safe:animate-cardIn sm:p-5"
       style={{ animationDelay: `${index * 40}ms`, ...cardStyle }}
     >
-      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        {hook.best_pick ? (
-          <p className="rounded-full bg-amber px-2.5 py-0.5 text-[11px] font-semibold text-bg">
-            Best pick
+      <div className="mb-3 flex items-start gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
+          {hook.best_pick ? (
+            <p className="rounded-full bg-amber px-2.5 py-0.5 text-[11px] font-semibold text-bg">
+              Best pick
+            </p>
+          ) : null}
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-amber">
+            {hook.framework}
           </p>
-        ) : null}
-        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-amber">
-          {hook.framework}
-        </p>
-        <p
-          title={`Estimated at a typical short-form speaking pace. Window: ${hook.timecode}`}
-          className={`ml-auto inline-flex items-center gap-1 font-mono text-[11px] ${
-            fit === 'over'
-              ? 'text-red'
-              : fit === 'tight'
-                ? 'text-amber'
-                : 'text-cyan'
-          }`}
+          <p
+            title={`Estimated at a typical short-form speaking pace. Window: ${hook.timecode}`}
+            className={`inline-flex items-center gap-1 font-mono text-[11px] ${
+              fit === 'over'
+                ? 'text-red'
+                : fit === 'tight'
+                  ? 'text-amber'
+                  : 'text-cyan'
+            }`}
+          >
+            <Timer size={12} aria-hidden="true" />≈{speakSeconds}s · {fitLabel}
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-pressed={locked}
+          aria-label="Keep this hook when cutting again"
+          title={
+            locked
+              ? 'Kept when you cut again'
+              : 'Keep this hook when you cut again'
+          }
+          onClick={onLock}
+          className={`${plainIconButton} -my-3 -mr-3 aria-pressed:text-amber`}
         >
-          <Timer size={12} aria-hidden="true" />≈{speakSeconds}s · {fitLabel}
-        </p>
+          {locked ? (
+            <Lock size={16} aria-hidden="true" />
+          ) : (
+            <LockOpen size={16} aria-hidden="true" />
+          )}
+        </button>
       </div>
 
       <div
@@ -169,31 +247,71 @@ export function HookCard({
           contentVisible && !isRewriting ? 'opacity-100' : 'opacity-45'
         }`}
       >
-        <h2 className="break-words font-display text-xl font-semibold leading-[1.15] text-primary sm:text-2xl sm:leading-[1.1]">
-          {hook.text}
-        </h2>
-        <NumberWarning numbers={hook.check_numbers} />
-        <button
-          type="button"
-          aria-expanded={detailsOpen}
-          aria-controls={`${panelId}-details`}
-          onClick={() => setDetailsOpen((open) => !open)}
-          className="-mb-1 mt-1 inline-flex min-h-11 items-center gap-1 text-sm text-secondary transition-colors hover:text-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber sm:hidden"
-        >
-          {detailsOpen ? 'Hide details' : 'Why it works, first frame, scores'}
-          <ChevronDown
-            size={16}
-            aria-hidden="true"
-            className={`transition-transform duration-200 ${detailsOpen ? 'rotate-180' : ''}`}
+        {editing ? (
+          <HookEditor
+            text={hook.text}
+            hookWindow={hookWindow}
+            onCancel={closeEditor}
+            onSave={(text) => {
+              onEdit(text);
+              closeEditor();
+            }}
           />
-        </button>
+        ) : (
+          <h2
+            className={`break-words font-display font-semibold text-primary ${
+              compact
+                ? 'text-lg leading-6'
+                : 'text-xl leading-[1.15] sm:text-2xl sm:leading-[1.1]'
+            }`}
+          >
+            {hook.text}
+          </h2>
+        )}
+        <NumberWarning numbers={hook.check_numbers} />
+        {hook.outdated && !editing ? (
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 text-sm leading-6 text-secondary">
+            <p>You changed the words, so the old scores don't count.</p>
+            <button
+              type="button"
+              disabled={isRewriting}
+              onClick={() => onRewrite({ task: 'check' })}
+              className={`${quietButton} -mx-2 !text-amber`}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              Score the new words
+            </button>
+          </div>
+        ) : null}
+        {hook.outdated ? null : (
+          <button
+            type="button"
+            aria-expanded={detailsOpen}
+            aria-controls={`${panelId}-details`}
+            onClick={() => setDetailsOpen((open) => !open)}
+            className={`${compact ? '' : 'sm:hidden'} -mb-1 mt-1 inline-flex min-h-11 items-center gap-1 text-sm text-secondary transition-colors hover:text-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber`}
+          >
+            {detailsOpen ? 'Hide details' : 'Why it works, first frame, scores'}
+            <ChevronDown
+              size={16}
+              aria-hidden="true"
+              className={`transition-transform duration-200 ${detailsOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+        )}
       </div>
 
       <div
         id={`${panelId}-details`}
-        className={`transition-opacity duration-200 ${detailsOpen ? '' : 'hidden sm:block'} ${
-          contentVisible && !isRewriting ? 'opacity-100' : 'opacity-45'
-        }`}
+        className={`transition-opacity duration-200 ${
+          hook.outdated
+            ? 'hidden'
+            : detailsOpen
+              ? ''
+              : compact
+                ? 'hidden'
+                : 'hidden sm:block'
+        } ${contentVisible && !isRewriting ? 'opacity-100' : 'opacity-45'}`}
       >
         <p className="mt-2 text-sm leading-6 text-secondary sm:mt-3">
           {hook.why}
@@ -296,7 +414,7 @@ export function HookCard({
           </button>
         </div>
 
-        {projectControl}
+        {compact ? null : nextSteps}
 
         <Reveal open={panel === 'rewrite'} id={`${panelId}-rewrite`}>
           <div className="pt-3">
@@ -309,15 +427,53 @@ export function HookCard({
                   className="inline-flex min-h-11 items-center gap-1 text-xs text-amber transition-colors hover:text-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
                 >
                   <RotateCcw size={12} aria-hidden="true" />
-                  Undo rewrite
+                  Undo change
                 </button>
               ) : null}
             </div>
-            <RewriteChips disabled={isRewriting} onRewrite={onRewrite} />
+            <RewriteChips
+              disabled={isRewriting}
+              onRewrite={(direction) => onRewrite({ direction })}
+            />
+            <form
+              className="mt-3 flex flex-col gap-2 sm:flex-row"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (instruction.trim().length < 3 || isRewriting) return;
+                onRewrite({ instruction: instruction.trim() });
+              }}
+            >
+              <input
+                type="text"
+                aria-label="Say what should change in this hook"
+                placeholder="Say what should change"
+                value={instruction}
+                maxLength={maxInstructionLength}
+                onChange={(event) => setInstruction(event.target.value)}
+                className={field}
+              />
+              <button
+                type="submit"
+                disabled={isRewriting || instruction.trim().length < 3}
+                className={`${secondaryButton} shrink-0`}
+              >
+                Rewrite
+              </button>
+            </form>
+            <button
+              type="button"
+              disabled={isRewriting}
+              onClick={() => onRewrite({ task: 'fresh' })}
+              className={`${quietButton} -mx-2 mt-1`}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              Write a different one instead
+            </button>
           </div>
         </Reveal>
 
         <Reveal open={panel === 'more'} id={`${panelId}-more`}>
+          {compact ? nextSteps : null}
           <div className="flex flex-wrap gap-2 pt-3">
             <button type="button" className={menuButton} onClick={onPractice}>
               <Mic size={15} aria-hidden="true" />
@@ -361,19 +517,21 @@ export function HookCard({
               )}
               {isExpanding ? 'Building outline…' : 'Turn into script outline'}
             </button>
-            <button
-              type="button"
-              className={`${menuButton} ${posted ? 'border-cyan/50 text-cyan' : ''}`}
-              aria-pressed={posted}
-              onClick={onPosted}
-            >
-              {posted ? (
-                <Check size={15} aria-hidden="true" />
-              ) : (
-                <Send size={15} aria-hidden="true" />
-              )}
-              I posted this
-            </button>
+            {onPosted ? (
+              <button
+                type="button"
+                className={`${menuButton} ${posted ? 'border-cyan/50 text-cyan' : ''}`}
+                aria-pressed={posted}
+                onClick={onPosted}
+              >
+                {posted ? (
+                  <Check size={15} aria-hidden="true" />
+                ) : (
+                  <Send size={15} aria-hidden="true" />
+                )}
+                I posted this
+              </button>
+            ) : null}
             {reportedText === hook.text ? null : (
               <button
                 type="button"
@@ -388,8 +546,8 @@ export function HookCard({
           </div>
           {posted ? (
             <p role="status" className="mt-2 text-xs leading-5 text-secondary">
-              Added to your results. Tell HookLab how it did in a couple of
-              days, under Library.
+              Added to your results. Say how it did in a couple of days, in your
+              Library under Results.
             </p>
           ) : null}
           {reportedText === hook.text ? (
@@ -427,7 +585,7 @@ export function HookCard({
             className="mt-2 inline-flex min-h-11 items-center gap-1 text-xs text-amber transition-colors hover:text-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
           >
             <RotateCcw size={12} aria-hidden="true" />
-            Undo rewrite
+            Undo change
           </button>
         ) : null}
         {actions.error || expandError ? (

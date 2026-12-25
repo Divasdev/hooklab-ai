@@ -1,14 +1,17 @@
-import { Check, Copy, X } from 'lucide-react';
+import { Check, Copy, FileText, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { ScriptOutline as ScriptOutlineData } from '../types/hooks';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { copyToClipboard } from '../utils/clipboard';
+import { primaryButton } from './styles';
 
 interface ScriptOutlineProps {
   isOpen: boolean;
   outline: ScriptOutlineData | null;
   onClose: () => void;
+  /** Opens Script Studio with a scene for every beat. */
+  onScript: () => void;
 }
 
 const buildOutlineText = (outline: ScriptOutlineData): string =>
@@ -31,6 +34,7 @@ export function ScriptOutline({
   isOpen,
   outline,
   onClose,
+  onScript,
 }: ScriptOutlineProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
@@ -149,16 +153,22 @@ export function ScriptOutline({
               Copy failed. Please try again.
             </p>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              void copyOutline();
-            }}
-            className="inline-flex min-h-11 items-center gap-2 rounded-[4px] border border-white/10 px-3 py-2 font-mono text-[11px] uppercase tracking-[0.1em] text-muted transition-colors hover:border-cyan/60 hover:text-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
-          >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied ? 'Copied' : 'Copy Outline'}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={onScript} className={primaryButton}>
+              <FileText size={16} aria-hidden="true" />
+              Build the script from this
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void copyOutline();
+              }}
+              className="inline-flex min-h-11 items-center gap-2 rounded-[4px] border border-white/10 px-3 py-2 font-mono text-[11px] uppercase tracking-[0.1em] text-muted transition-colors hover:border-cyan/60 hover:text-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
+            >
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+              {copied ? 'Copied' : 'Copy Outline'}
+            </button>
+          </div>
         </div>
       </div>
     </div>
