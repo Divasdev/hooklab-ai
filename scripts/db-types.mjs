@@ -12,9 +12,13 @@ const types = {
   uuid: 'string',
   text: 'string',
   timestamptz: 'string',
+  date: 'string',
+  time: 'string',
   bool: 'boolean',
   int2: 'number',
   int4: 'number',
+  int8: 'number',
+  float4: 'number',
   jsonb: 'Json',
   _text: 'string[]',
   void: 'undefined',
@@ -67,7 +71,7 @@ export const describeDatabase = async (db) => {
           `${names[index]}${index >= args.length - defaults ? '?' : ''}: ${typeOf(type)}`,
       );
       return `      ${name}: {
-        Args: { ${list.join('; ')} };
+        Args: ${list.length > 0 ? `{ ${list.join('; ')} }` : 'Record<string, never>'};
         Returns: ${typeOf(returns)};
       };`;
     },
