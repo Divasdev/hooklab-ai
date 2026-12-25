@@ -78,6 +78,12 @@ const openVisitor = async (width) => {
         },
       });
     }
+    if (path === '/api/billing') {
+      // Pro isn't sold here; ui-billing.mjs is about that.
+      assert.equal(request.method(), 'GET', 'Nobody starts a payment here');
+      const nothing = { prices: [], subscriptions: [], payments: [] };
+      return route.fulfill({ json: { open: false, mode: null, ...nothing } });
+    }
     assert.equal(path, '/api/generate-hooks', 'Only hooks are asked for here');
     const body = request.postDataJSON();
     server.cuts.push(body);

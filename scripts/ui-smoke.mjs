@@ -182,6 +182,11 @@ const openVisitor = async (browser, width) => {
         ideas: makeIdeas((server.used.ideas ?? 0) + 1),
       });
     }
+    if (body.action === 'idea') {
+      return reply(route, 'rewrite', {
+        idea: { ...makeIdeas(7)[0], title: 'One other idea about the bus' },
+      });
+    }
     if (body.action === 'ask') {
       return reply(route, 'ask', {
         reply: 'Start with the ticket in your hand.\nSay the total first.',
@@ -359,6 +364,20 @@ const newCreator = async (browser, width) => {
   await button('Not for me', ideas.nth(5)).click();
   await eventually(async () => assert.equal(await ideas.count(), 5));
   await button('Save idea', ideas.nth(1)).click();
+  // Another idea in the place of one: the others stay, and it can go back.
+  await button('More for this idea', ideas.nth(2)).click();
+  await page
+    .getByRole('menuitem', { name: /^Another/ })
+    .first()
+    .click();
+  await ideas.nth(2).getByText('One other idea about the bus').waitFor();
+  assert.equal(await ideas.count(), 5);
+  assert.equal(server.studio.at(-1).action, 'idea');
+  assert.ok(
+    server.studio.at(-1).avoid.includes('Idea 1.6: a bus trip on camera'),
+  );
+  await button('Undo').last().click();
+  await ideas.nth(2).getByText('Idea 1.3: a bus trip on camera').waitFor();
   server.fail.add('ideas');
   await box(/Anything happening today/).fill('In Jaipur until Sunday');
   await button('New ideas').click();
@@ -426,11 +445,15 @@ const newCreator = async (browser, width) => {
   await ideas.first().waitFor();
   await eventually(async () => assert.equal(await ideas.count(), 1));
   await go(/^Results/);
+  await page.getByRole('link', { name: 'Videos', exact: true }).click();
+  await page.getByRole('button', { name: /No numbers yet$/ }).click();
   await button('Worked').click();
-  await box(/^Views for/).fill('12,400');
-  await eventually(async () =>
-    assert.equal(await box(/^Views for/).inputValue(), '12400'),
-  );
+  await button('Add numbers').click();
+  await box('Views').fill('12,400');
+  await button('Save numbers').click();
+  await page.getByRole('button', { name: /12,400 views · Worked$/ }).waitFor();
+  const saved = page.getByText('Numbers saved.').locator('..');
+  await button('Dismiss', saved).click();
   await fits('results log');
   await shot('results-log');
   await go(/^History/);
@@ -491,9 +514,8 @@ const newCreator = async (browser, width) => {
   await page.getByText('Food and cooking: Street food').waitFor();
   await go('Library');
   await go(/^Results/);
-  await eventually(async () =>
-    assert.equal(await box(/^Views for/).inputValue(), '12400'),
-  );
+  await page.getByRole('link', { name: 'Videos', exact: true }).click();
+  await page.getByRole('button', { name: /12,400 views · Worked$/ }).waitFor();
 
   assert.deepEqual(server.errors, []);
   await visitor.close();
@@ -503,7 +525,7 @@ const newCreator = async (browser, width) => {
 /** Chat, then the Pro features before and after a key is added. */
 const chatAndPro = async (browser, width) => {
   const visitor = await openVisitor(browser, width);
-  const { page, server, button, box, go, fits, shot } = visitor;
+  const { page, server, button, box, ideas, go, fits, shot } = visitor;
 
   // A wrong address says so; a niche page leads to its own ideas.
   await page.goto('/for/nothing-here');
@@ -556,9 +578,27 @@ const chatAndPro = async (browser, width) => {
   await button('New chat').click();
   await page.getByText(/Ask about anything you're stuck on/).waitFor();
 
-  // Free: an example week, clearly labelled. Pro: a real one.
+  // Free: a week from saved work. Pro: new ideas fill the places left.
+  await go('Today');
+  await button('Save idea', ideas.nth(1)).click();
   await go('Plan');
-  await page.getByRole('heading', { name: 'An example week' }).waitFor();
+  await page.getByRole('heading', { name: 'Plan', exact: true }).waitFor();
+  await page.getByText(/HookLab doesn't post for you/).waitFor();
+  await fits('plan (empty)');
+  await button('Create my week').click();
+  const wish = (text) => page.locator('fieldset').filter({ hasText: text });
+  await button('5', wish('How many videos')).click();
+  await wish('When can you film?').getByRole('button').first().click();
+  await button('6 h').click();
+  await button('Suggest a week').click();
+  await page
+    .getByRole('checkbox', { name: 'Idea 1.2: a bus trip on camera' })
+    .waitFor();
+  await page.getByText('4 places are still free').waitFor();
+  assert.ok(
+    server.studio.every(({ action }) => action !== 'plan'),
+    'A week from own work asks nothing',
+  );
   await fits('plan (free)');
   await shot('plan-free');
   await go('Enter it here');
@@ -582,25 +622,46 @@ const chatAndPro = async (browser, width) => {
   await learn.click();
   await page.getByText('Do din, ek bag, aur yeh raha bill.').waitFor();
 
+  // The suggestion waited while the key was entered.
   await go('Plan');
-  await button('5').click();
-  await button('Plan my week').click();
-  await page
-    .getByRole('heading', { name: 'One trip, told honestly' })
-    .waitFor();
+  await button('Look at it').click();
+  await button('Fill with new ideas').click();
+  await button('Add 5 videos to the plan').waitFor();
   const request = server.studio.at(-1);
-  assert.equal(request.videos, 5);
+  assert.equal(request.videos, 4);
+  assert.deepEqual(request.planned, ['Idea 1.2: a bus trip on camera']);
   assert.equal(request.creator.voice.phrases[0], 'seedhi baat');
-  await button('Filmed').first().click();
   await fits('plan (Pro)');
   await shot('plan-pro');
+  await button('Add 5 videos to the plan').click();
+  await page.getByText('5 videos are in your plan.').waitFor();
+  await button('List').click();
+  // The week shows filming and posting as two rows; the list has one.
+  await page.getByRole('heading', { name: 'Coming up' }).waitFor();
+  await button(/^Mark filmed: Idea 1\.2/).click();
+  await page.getByText('Marked as filmed.').waitFor();
+  await button('Download').click();
   const calendar = await readFile(
-    await visitor.download(() => button('Add to calendar').click(), 'week.ics'),
+    await visitor.download(
+      () => page.getByRole('menuitem', { name: 'Calendar file' }).click(),
+      'week.ics',
+    ),
     'utf8',
   );
-  assert.equal(calendar.match(/BEGIN:VEVENT/g).length, 5);
+  const events = (start) =>
+    calendar.match(new RegExp(`^SUMMARY:${start}: `, 'gm'))?.length;
+  assert.deepEqual([events('Post'), events('Film')], [5, 4]);
+  // The filmed one moves to today, and Today says so.
+  await button(/^More for Idea 1\.2/).click();
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  const details = page.getByRole('dialog', { name: 'Planned video' });
+  await button('Today', details).click();
+  await button('Save', details).click();
+  await details.waitFor({ state: 'hidden' });
   await go('Today');
-  await page.getByText('In your plan for today, filmed').waitFor();
+  const planned = page.getByRole('region', { name: 'In your plan for today' });
+  await planned.getByText('Filmed').waitFor();
+  await planned.getByText('Idea 1.2: a bus trip on camera').waitFor();
 
   assert.deepEqual(server.errors, []);
   await visitor.close();
@@ -771,12 +832,16 @@ const hookTools = async (browser, width) => {
   await box('Hook A').fill(
     'This is an edited draft unrelated to the completed result.',
   );
-  await button(/Expand into outline/).click();
+  const winner = page.getByRole('article', { name: /^Hook A/ });
+  await button('Quick outline', winner).click();
   await outlineDialog.waitFor();
   assert.match(server.lastExpansion.hook, /Original hook/);
   assert.equal(server.lastExpansion.platform, 'YouTube Shorts');
   await page.keyboard.press('Escape');
-  await button('Save hook').click();
+  await button(
+    'Save hook',
+    page.getByRole('article', { name: /best of both/ }),
+  ).click();
   await shot('compare');
 
   await page.goto('/app/library');
