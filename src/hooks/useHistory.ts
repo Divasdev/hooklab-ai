@@ -4,7 +4,7 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query';
 
-import { getAccountId } from '../lib/accountScope';
+import { getAccountId, getTeamId } from '../lib/accountScope';
 import { cloudKeys, queryClient } from '../lib/queryClient';
 import { CloudError, cloudMessage } from '../services/cloud';
 import {
@@ -72,11 +72,13 @@ export const historyStore = createLocalStore(
 export interface RunOwner {
   accountId: string | null;
   projectId: string | null;
+  teamId: string | null;
 }
 
 export const ownRun = (projectId: string | null = null): RunOwner => ({
   accountId: getAccountId(),
   projectId,
+  teamId: getTeamId(),
 });
 
 const savesHistory = (accountId: string): boolean =>
@@ -140,7 +142,9 @@ const saveEntry = (
   };
   if (owner.accountId) {
     if (savesHistory(owner.accountId)) {
-      void saveToAccount(entry, owner.accountId, owner.projectId);
+      // History is this person's own; it doesn't point into a team.
+      const projectId = owner.teamId ? null : owner.projectId;
+      void saveToAccount(entry, owner.accountId, projectId);
     }
     return;
   }

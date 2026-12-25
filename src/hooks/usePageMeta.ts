@@ -7,11 +7,13 @@ const setAttribute = (selector: string, name: string, value: string): void =>
 
 /** Sets the tab title, canonical link and description for the current page. */
 export function usePageMeta(
-  title: string,
+  /** Null leaves the title to whichever page is showing. */
+  title: string | null,
   path: string,
   description?: string,
 ): void {
   useEffect(() => {
+    if (title === null) return;
     document.title = title;
     setAttribute('link[rel="canonical"]', 'href', `${site.url}${path}`);
     if (description) {

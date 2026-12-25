@@ -4,6 +4,7 @@ import { cloudKeys } from '../lib/queryClient';
 import {
   addProjectHook,
   createProject,
+  createProjectFrom,
   deleteProject,
   duplicateProject,
   listFinalHooks,
@@ -20,28 +21,30 @@ import type {
   ProjectChange,
   ProjectFields,
 } from '../types/projects';
-import { useAccountId } from './useAccountData';
+import { useTeamCreator, useTeamId, useWorkspaceId } from './useAccountData';
 
 export const useProjects = () => {
-  const userId = useAccountId();
+  const userId = useWorkspaceId();
+  const teamId = useTeamId();
   return useQuery({
     queryKey: cloudKeys.projects(userId),
-    queryFn: listProjects,
+    queryFn: () => listProjects(teamId),
     enabled: Boolean(userId),
   });
 };
 
 export const useFinalHooks = () => {
-  const userId = useAccountId();
+  const userId = useWorkspaceId();
+  const teamId = useTeamId();
   return useQuery({
     queryKey: cloudKeys.finalHooks(userId),
-    queryFn: listFinalHooks,
+    queryFn: () => listFinalHooks(teamId),
     enabled: Boolean(userId),
   });
 };
 
 export const useProject = (projectId: string | undefined) => {
-  const userId = useAccountId();
+  const userId = useWorkspaceId();
   const client = useQueryClient();
   return useQuery({
     queryKey: cloudKeys.project(userId, projectId ?? ''),
@@ -58,7 +61,7 @@ export const useProject = (projectId: string | undefined) => {
 };
 
 export const useProjectHooks = (projectId: string | undefined) => {
-  const userId = useAccountId();
+  const userId = useWorkspaceId();
   return useQuery({
     queryKey: cloudKeys.projectHooks(userId, projectId ?? ''),
     queryFn: () => listProjectHooks(projectId ?? ''),
@@ -68,7 +71,10 @@ export const useProjectHooks = (projectId: string | undefined) => {
 
 /** Every change refreshes the lists it can appear in, on every open page. */
 export const useProjectActions = () => {
-  const userId = useAccountId();
+  const userId = useWorkspaceId();
+  const teamId = useTeamId();
+  // In a team, a new project is for the creator being worked for.
+  const creatorProfileId = useTeamCreator()?.id;
   const client = useQueryClient();
   // "projects" is the start of every project key, so this covers all of them.
   const refresh = () =>
@@ -84,7 +90,22 @@ export const useProjectActions = () => {
 
   return {
     create: useMutation({
-      mutationFn: (fields: ProjectFields) => createProject(fields),
+      mutationFn: (fields: ProjectFields) =>
+        createProject({ ...fields, creatorProfileId }, teamId),
+      onSuccess: (project) => {
+        show(project);
+        void refresh();
+      },
+    }),
+    createFrom: useMutation({
+      mutationFn: ({
+        fields,
+        originId,
+      }: {
+        fields: ProjectFields;
+        originId: string;
+      }) =>
+        createProjectFrom({ ...fields, creatorProfileId }, originId, teamId),
       onSuccess: (project) => {
         show(project);
         void refresh();
@@ -106,6 +127,8 @@ export const useProjectActions = () => {
         );
         client.removeQueries({ queryKey: cloudKeys.project(userId, id) });
         void refresh();
+        // Its planned videos stay, without the link.
+        void client.invalidateQueries({ queryKey: cloudKeys.calendar(userId) });
       },
     }),
     duplicate: useMutation({
@@ -119,7 +142,7 @@ export const useProjectActions = () => {
       }: {
         projectId: string;
         hook: NewProjectHook;
-      }) => addProjectHook(projectId, hook),
+      }) => addProjectHook(projectId, hook, teamId),
       onSuccess: refresh,
     }),
     removeHook: useMutation({

@@ -11,6 +11,7 @@ import type { LocalStore } from '../utils/localStore';
 import { getTheme, setTheme } from '../utils/theme';
 import { profileStore } from '../utils/workspace';
 import { useDna, usePreferences, useSavePreferences } from './useAccountData';
+import { useVoiceSync } from './useVoiceSync';
 
 const put = <T>(store: LocalStore<T>, next: T): void => {
   // An equal copy would look like a change, and Create would drop its settings.
@@ -29,6 +30,7 @@ export function useAccountSync(): boolean {
   const { mutate: savePreferences } = useSavePreferences();
   const [ready, setReady] = useState(false);
   const answered = !dna.isPending && !preferences.isPending;
+  useVoiceSync();
 
   useEffect(() => {
     if (dna.data && preferences.data) {

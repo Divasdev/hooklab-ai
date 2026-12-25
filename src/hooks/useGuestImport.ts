@@ -26,7 +26,9 @@ interface GuestImport {
 export const useGuestImport = (): GuestImport => {
   const userId = useAccountId();
   const client = useQueryClient();
-  const saveHistory = usePreferences().data?.saveHistory ?? true;
+  const preferences = usePreferences().data;
+  const saveHistory = preferences?.saveHistory ?? true;
+  const saveResults = preferences?.saveResults === true;
   const [work, setWork] = useState(findGuestWork);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -37,6 +39,7 @@ export const useGuestImport = (): GuestImport => {
     setProgress({ done: 0, total: countGuestWork(work) });
     void importGuestWork(work, {
       saveHistory,
+      saveResults,
       isStillWanted,
       onProgress: setProgress,
     }).then((finished) => {
@@ -44,10 +47,20 @@ export const useGuestImport = (): GuestImport => {
       setProgress(null);
       setResult(finished);
       setWork(findGuestWork());
-      void client.invalidateQueries({ queryKey: cloudKeys.savedHooks(userId) });
-      void client.invalidateQueries({ queryKey: cloudKeys.history(userId) });
+      for (const key of [
+        cloudKeys.scripts(userId),
+        cloudKeys.transcripts(userId),
+        cloudKeys.calendar(userId),
+        cloudKeys.results(userId),
+        cloudKeys.savedIdeas(userId),
+        cloudKeys.savedHooks(userId),
+        cloudKeys.research(userId),
+        cloudKeys.history(userId),
+      ]) {
+        void client.invalidateQueries({ queryKey: key });
+      }
     });
-  }, [client, saveHistory, userId, work]);
+  }, [client, saveHistory, saveResults, userId, work]);
 
   return { work, waiting: countGuestWork(work), progress, result, run };
 };

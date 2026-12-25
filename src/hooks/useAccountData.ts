@@ -4,24 +4,46 @@ import {
   useQueryClient,
   type QueryKey,
 } from '@tanstack/react-query';
+import { useCallback, useSyncExternalStore } from 'react';
 
+import { getTeamId, onScopeChange } from '../lib/accountScope';
 import { cloudKeys } from '../lib/queryClient';
+import { CloudError } from '../services/cloud';
 import {
   avatarLinkSeconds,
+  listCreators,
   loadAvatarUrl,
   loadDna,
   loadPreferences,
   loadProfile,
   replaceAvatar,
+  saveCreator,
   saveDna,
   savePreferences,
   saveProfile,
+  type TeamCreator,
 } from '../services/profileService';
 import type { AccountProfile, CreatorDna, Preferences } from '../types/account';
+import { createLocalStore } from '../utils/localStore';
 import { useAuth } from './useAuth';
+import { useLocalStore } from './useLocalStore';
 
 /** The signed-in account's id. "" for guests, whose queries never run. */
 export const useAccountId = (): string => useAuth().user?.id ?? '';
+
+/** The team whose workspace is open, or null. */
+export const useTeamId = (): string | null =>
+  useSyncExternalStore(onScopeChange, getTeamId, () => null);
+
+/**
+ * Whose work is on screen: the account, or the account in a team. Everything a
+ * team can share is kept in memory under this. "" for guests.
+ */
+export const useWorkspaceId = (): string => {
+  const userId = useAccountId();
+  const teamId = useTeamId();
+  return userId && teamId ? `${userId}/${teamId}` : userId;
+};
 
 /** Rarely change, and every change made here updates them at once. */
 const steady = { staleTime: 5 * 60_000 };
@@ -36,14 +58,56 @@ export const useProfile = () => {
   });
 };
 
-export const useDna = () => {
-  const userId = useAccountId();
+/** Which of a team's creators is being worked for. "" is the first one. */
+export const teamCreatorStore = createLocalStore(
+  'hooklab_team_creator',
+  (value) => (typeof value === 'string' ? value : ''),
+);
+
+const chosen = (creators: TeamCreator[], id: string): TeamCreator | undefined =>
+  creators.find((creator) => creator.id === id) ?? creators[0];
+
+export const useTeamCreators = () => {
+  const workspace = useWorkspaceId();
+  const teamId = useTeamId();
   return useQuery({
-    queryKey: cloudKeys.creator(userId),
-    queryFn: () => loadDna(userId),
-    enabled: Boolean(userId),
+    queryKey: cloudKeys.creators(workspace),
+    queryFn: () => listCreators(teamId ?? ''),
+    enabled: Boolean(workspace && teamId),
     ...steady,
   });
+};
+
+/** The creator in use in a team, or undefined outside one. */
+export const useTeamCreator = (): TeamCreator | undefined => {
+  const id = useLocalStore(teamCreatorStore);
+  const { data } = useTeamCreators();
+  return data && chosen(data, id);
+};
+
+/** Creator DNA: the account's own, or of the creator in use in a team. */
+export const useDna = () => {
+  const userId = useAccountId();
+  const workspace = useWorkspaceId();
+  const teamId = useTeamId();
+  const creatorId = useLocalStore(teamCreatorStore);
+  const own = useQuery({
+    queryKey: cloudKeys.creator(userId),
+    queryFn: () => loadDna(userId),
+    enabled: Boolean(userId && !teamId),
+    ...steady,
+  });
+  const inTeam = useQuery({
+    queryKey: cloudKeys.creators(workspace),
+    queryFn: () => listCreators(teamId ?? ''),
+    enabled: Boolean(userId && teamId),
+    select: useCallback(
+      (creators: TeamCreator[]) => chosen(creators, creatorId)?.dna,
+      [creatorId],
+    ),
+    ...steady,
+  });
+  return teamId ? inTeam : own;
 };
 
 export const usePreferences = () => {
@@ -75,8 +139,29 @@ export const useSaveProfile = () =>
     saveProfile,
   );
 
-export const useSaveDna = () =>
-  useSave<Partial<CreatorDna>, CreatorDna>(cloudKeys.creator, saveDna);
+export const useSaveDna = () => {
+  const userId = useAccountId();
+  const workspace = useWorkspaceId();
+  const teamId = useTeamId();
+  const creator = useTeamCreator();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (change: Partial<CreatorDna>): Promise<void> => {
+      if (!teamId) {
+        const saved = await saveDna(userId, change);
+        client.setQueryData(cloudKeys.creator(userId), saved);
+        return;
+      }
+      if (!creator) throw new CloudError('missing');
+      const saved = await saveCreator(creator.id, change);
+      client.setQueryData<TeamCreator[]>(
+        cloudKeys.creators(workspace),
+        (creators) =>
+          creators?.map((item) => (item.id === saved.id ? saved : item)),
+      );
+    },
+  });
+};
 
 type PreferencesChange = Partial<Omit<Preferences, 'touched'>>;
 
