@@ -11,10 +11,10 @@ import {
   type NewProjectHook,
   type Project,
   type ProjectChange,
-  type ProjectFields,
   type ProjectHook,
 } from '../types/projects';
 import { askCloud } from './cloud';
+import { inWorkspace, ownedBy, uniqueIn, type Workspace } from './workspace';
 
 const oneOf = <T>(allowed: readonly T[], value: unknown): T | undefined =>
   allowed.find((item) => item === value);
@@ -32,26 +32,39 @@ const toProject = (row: Row<'projects'>): Project => ({
   archivedAt: row.archived_at,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+  teamId: row.team_id,
+  creatorProfileId: row.creator_profile_id,
 });
 
-const toColumns = (change: ProjectChange): Update<'projects'> => ({
-  title: change.title?.trim(),
-  description: change.description,
-  platform: change.platform,
-  content_type: change.contentType,
-  status: change.status,
-  original_idea: change.originalIdea,
-  notes: change.notes,
-  is_favorite: change.isFavorite,
-  archived_at: change.archivedAt,
-});
+/**
+ * Only what was given. An upsert names every key it finds as a column, and the
+ * API would then write null over the default of the ones without a value.
+ */
+const given = <T extends object>(columns: T): T =>
+  Object.fromEntries(
+    Object.entries(columns).filter(([, value]) => value !== undefined),
+  ) as T;
 
-/** Newest work first. The access rules limit it to the signed-in account. */
-export const listProjects = async (): Promise<Project[]> => {
+const toColumns = (change: ProjectChange): Update<'projects'> =>
+  given({
+    title: change.title?.trim(),
+    description: change.description,
+    platform: change.platform,
+    content_type: change.contentType,
+    status: change.status,
+    original_idea: change.originalIdea,
+    notes: change.notes,
+    is_favorite: change.isFavorite,
+    archived_at: change.archivedAt,
+    creator_profile_id: change.creatorProfileId,
+  });
+
+/** Newest work first, of one workspace. */
+export const listProjects = async (
+  team: Workspace = null,
+): Promise<Project[]> => {
   const { data } = await askCloud((cloud) =>
-    cloud
-      .from('projects')
-      .select('*')
+    inWorkspace(cloud.from('projects').select('*'), team)
       .order('updated_at', { ascending: false })
       .limit(1000),
   );
@@ -66,13 +79,46 @@ export const loadProject = async (id: string): Promise<Project> => {
 };
 
 export const createProject = async (
-  fields: ProjectFields,
+  fields: ProjectChange,
+  team: Workspace = null,
 ): Promise<Project> => {
   const { data } = await askCloud((cloud) =>
     cloud
       .from('projects')
-      .insert(toColumns(fields) as Insert<'projects'>)
+      .insert({
+        ...(toColumns(fields) as Insert<'projects'>),
+        ...ownedBy(team),
+      })
       .select()
+      .single(),
+  );
+  return toProject(data);
+};
+
+/**
+ * One idea starts one project, however often it is asked for: a second press,
+ * a repeated request or another tab all get the first one.
+ */
+export const createProjectFrom = async (
+  fields: ProjectChange,
+  originId: string,
+  team: Workspace = null,
+): Promise<Project> => {
+  await askCloud((cloud) =>
+    cloud.from('projects').upsert(
+      [
+        {
+          ...(toColumns(fields) as Insert<'projects'>),
+          ...ownedBy(team),
+          origin_id: originId,
+        },
+      ],
+      { onConflict: uniqueIn(team, 'origin_id'), ignoreDuplicates: true },
+    ),
+  );
+  const { data } = await askCloud((cloud) =>
+    inWorkspace(cloud.from('projects').select('*'), team)
+      .eq('origin_id', originId)
       .single(),
   );
   return toProject(data);
@@ -137,12 +183,14 @@ export const listProjectHooks = async (
 };
 
 /** The chosen line of every project that has one, by project id. */
-export const listFinalHooks = async (): Promise<Record<string, string>> => {
+export const listFinalHooks = async (
+  team: Workspace = null,
+): Promise<Record<string, string>> => {
   const { data } = await askCloud((cloud) =>
-    cloud
-      .from('project_hooks')
-      .select('project_id, hook_text')
-      .eq('is_selected', true),
+    inWorkspace(
+      cloud.from('project_hooks').select('project_id, hook_text'),
+      team,
+    ).eq('is_selected', true),
   );
   return Object.fromEntries(data.map((row) => [row.project_id, row.hook_text]));
 };
@@ -154,12 +202,14 @@ export const listFinalHooks = async (): Promise<Record<string, string>> => {
 export const addProjectHook = async (
   projectId: string,
   hook: NewProjectHook,
+  team: Workspace = null,
 ): Promise<string | null> => {
   const { data } = await askCloud((cloud) =>
     cloud
       .from('project_hooks')
       .upsert(
         {
+          ...ownedBy(team),
           project_id: projectId,
           hook_text: hook.text,
           framework: hook.framework.slice(0, 80),

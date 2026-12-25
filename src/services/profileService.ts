@@ -12,6 +12,7 @@ import {
 } from '../types/creator';
 import { hookWindows, languages, platforms, tones } from '../types/hooks';
 import { contentTypes } from '../types/projects';
+import { isZone } from '../utils/timeZone';
 import { askCloud, CloudError } from './cloud';
 
 const oneOf = <T>(allowed: readonly T[], value: unknown): T | null =>
@@ -123,6 +124,60 @@ export const saveDna = async (
   return toDna(data);
 };
 
+/** A team can make videos for several people, each with their own Creator DNA. */
+export interface TeamCreator {
+  id: string;
+  dna: CreatorDna;
+}
+
+/** Of a team, the first one made first. */
+export const listCreators = async (team: string): Promise<TeamCreator[]> => {
+  const { data } = await askCloud((cloud) =>
+    cloud
+      .from('creator_profiles')
+      .select('*')
+      .eq('team_id', team)
+      .order('created_at')
+      .order('id'),
+  );
+  return data.map((row) => ({ id: row.id, dna: toDna(row) }));
+};
+
+export const addCreator = async (
+  team: string,
+  name: string,
+): Promise<TeamCreator> => {
+  const { data } = await askCloud((cloud) =>
+    cloud
+      .from('creator_profiles')
+      .insert({ team_id: team, is_primary: false, creator_name: name })
+      .select()
+      .single(),
+  );
+  return { id: data.id, dna: toDna(data) };
+};
+
+export const saveCreator = async (
+  id: string,
+  change: Partial<CreatorDna>,
+): Promise<TeamCreator> => {
+  const { data } = await askCloud((cloud) =>
+    cloud
+      .from('creator_profiles')
+      .update(change satisfies Update<'creator_profiles'>)
+      .eq('id', id)
+      .select()
+      .single(),
+  );
+  return { id: data.id, dna: toDna(data) };
+};
+
+export const removeCreator = async (id: string): Promise<void> => {
+  await askCloud((cloud) =>
+    cloud.from('creator_profiles').delete().eq('id', id).select('id').single(),
+  );
+};
+
 // --- Preferences ------------------------------------------------------------------
 
 const toPreferences = (row: Row<'user_preferences'>): Preferences => ({
@@ -131,6 +186,8 @@ const toPreferences = (row: Row<'user_preferences'>): Preferences => ({
   language: oneOf(languages, row.default_language),
   hookWindow: oneOf(hookWindows, row.default_hook_window),
   saveHistory: row.save_history,
+  saveResults: row.save_results,
+  timeZone: isZone(row.time_zone) ? row.time_zone : null,
   touched: row.updated_at !== row.created_at,
 });
 
@@ -154,6 +211,8 @@ export const savePreferences = async (
         default_language: change.language,
         default_hook_window: change.hookWindow,
         save_history: change.saveHistory,
+        save_results: change.saveResults,
+        time_zone: change.timeZone,
       })
       .eq('user_id', userId)
       .select()
