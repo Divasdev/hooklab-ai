@@ -1,5 +1,3 @@
-import type { HookWindow } from '../types/hooks';
-
 // Short-form delivery runs faster than conversational speech (~170 wpm).
 const wordsPerSecond = 2.8;
 const pauseSeconds = 0.3;
@@ -19,10 +17,14 @@ export const estimateSpeakSeconds = (text: string): number => {
   return Math.round((words / wordsPerSecond + pauses * pauseSeconds) * 10) / 10;
 };
 
+/** Words that fill this many seconds, with a few pauses between sentences. */
+export const wordsForSeconds = (seconds: number): number =>
+  Math.round(seconds * wordsPerSecond * 0.92);
+
 export type SpeakFit = 'fits' | 'tight' | 'over';
 
-export const speakFit = (seconds: number, hookWindow: HookWindow): SpeakFit => {
-  if (seconds > hookWindow) return 'over';
-  if (seconds > hookWindow * 0.85) return 'tight';
+export const speakFit = (seconds: number, target: number): SpeakFit => {
+  if (seconds > target) return 'over';
+  if (seconds > target * 0.85) return 'tight';
   return 'fits';
 };
