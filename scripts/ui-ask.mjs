@@ -295,6 +295,18 @@ const projectToChanges = async (width) => {
   );
   assert.equal(saved.project_id, creator.project);
   await fits('proposal-idea');
+  // "Undone" is only said once it is: here the deletion doesn't get through.
+  const deletion = '**/rest/v1/saved_ideas*';
+  await page.route(deletion, (route) =>
+    route.request().method() === 'DELETE'
+      ? route.fulfill({ status: 503, body: '' })
+      : route.fallback(),
+  );
+  await button('Undo', idea).click();
+  await idea.getByText("That didn't work, so nothing was changed.").waitFor();
+  await button('Undo', idea).waitFor();
+  assert.equal(await count('saved_ideas', creator.id), 1);
+  await page.unroute(deletion);
   await button('Undo', idea).click();
   await eventually(async () =>
     assert.equal(await count('saved_ideas', creator.id), 0),
@@ -388,6 +400,11 @@ const guestFacts = async (width) => {
   await facts.getByText('Your source says something else:').waitFor();
   await facts.getByText('No source for this', { exact: true }).waitFor();
   assert.equal(await page.getByText(/read by HookLab/i).count(), 0);
+  // It cost one of today's rewrites, so it is still there after a look around.
+  await page.getByRole('link', { name: 'Plan', exact: true }).click();
+  await page.waitForURL(/\/plan/);
+  await page.goBack();
+  await facts.getByText('No source for this', { exact: true }).waitFor();
   await fits('check-facts');
 
   // An older check is not mistaken for one of the text as it is now.

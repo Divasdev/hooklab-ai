@@ -43,6 +43,8 @@ export const cloudKeys = {
     ['account', userId, 'scripts', id, 'versions'] as const,
   production: (userId: string, id: string) =>
     ['account', userId, 'scripts', id, 'filming'] as const,
+  facts: (userId: string, id: string) =>
+    ['account', userId, 'scripts', id, 'facts'] as const,
   // Under the script's own key, so they are forgotten together.
   posts: (userId: string, { kind, id }: PostSource) =>
     kind === 'script'

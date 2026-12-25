@@ -1,9 +1,13 @@
 import { LoaderCircle, MessageCircle, SearchCheck } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useId, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useAccount } from '../../hooks/useAccount';
+import { useWorkspaceId } from '../../hooks/useAccountData';
 import { useResearch } from '../../hooks/useResearch';
+import { getWorkspaceId } from '../../lib/accountScope';
+import { cloudKeys } from '../../lib/queryClient';
 import { errorMessage } from '../../services/api';
 import { checkScriptFacts } from '../../services/scriptApi';
 import type { ResearchPlace } from '../../types/research';
@@ -36,14 +40,20 @@ export function CheckFacts({ script }: { script: Script }) {
     [id, projectId],
   );
   const research = useResearch(places);
-  const [result, setResult] = useState<Result | null>(null);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  // A check costs one of today's rewrites, so it outlives leaving the page.
+  const workspace = useWorkspaceId();
+  const client = useQueryClient();
+  const key = cloudKeys.facts(workspace, id);
+  const { data: result } = useQuery<Result>({
+    queryKey: key,
+    queryFn: skipToken,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+  const setResult = (next: Result): void => {
+    // Never into what the next person has open.
+    if (getWorkspaceId() === workspace) client.setQueryData<Result>(key, next);
+  };
 
   const { sent, links, leftOut } = pickSources(research.sources);
   const now = JSON.stringify([
@@ -62,12 +72,9 @@ export function CheckFacts({ script }: { script: Script }) {
     setResult({ state: 'asking' });
     try {
       const facts = parseFacts(await checkScriptFacts(script, sent));
-      if (!alive.current) return;
       setResult({ state: 'ready', facts: nameSources(facts, sent), of: now });
     } catch (error) {
-      if (alive.current) {
-        setResult({ state: 'failed', message: errorMessage(error) });
-      }
+      setResult({ state: 'failed', message: errorMessage(error) });
     }
   };
 
