@@ -1,10 +1,39 @@
-import type { Effort, PlannedVideo, Purpose } from '../types/studio';
-import type { Verdict, VideoStatus } from '../utils/workspace';
+import type { EntryStatus } from '../types/calendar';
+import type { Effort, IdeaStart, Purpose } from '../types/studio';
 
 export const effortLabels: Record<Effort, string> = {
   quick: 'Quick to make',
   medium: 'Half a day',
   big: 'Bigger shoot',
+};
+
+export const ideaStartLabels: Record<IdeaStart, string> = {
+  today: 'My day',
+  question: "A viewer's question",
+  idea: 'An idea I have',
+  series: 'A series',
+};
+
+/** What to type for each start. "My day" has examples per kind of creator. */
+export const ideaStartFields: Record<
+  Exclude<IdeaStart, 'today'>,
+  { label: string; example: string; missing: string }
+> = {
+  question: {
+    label: 'What did someone ask you?',
+    example: 'How do you find cheap hostels that are safe?',
+    missing: 'Type the question first.',
+  },
+  idea: {
+    label: 'What is your idea so far?',
+    example: 'Something about packing light for a weekend',
+    missing: 'Type your idea first, a few words are enough.',
+  },
+  series: {
+    label: 'What is the series about?',
+    example: 'Weekend trips under ₹3000',
+    missing: 'Type what the series is about first.',
+  },
 };
 
 export const purposeLabels: Record<Purpose, string> = {
@@ -14,41 +43,9 @@ export const purposeLabels: Record<Purpose, string> = {
   convert: 'Brings work',
 };
 
-export const statusLabels: Record<VideoStatus, string> = {
+export const entryStatusLabels: Record<EntryStatus, string> = {
+  draft: 'Draft',
   todo: 'To film',
   filmed: 'Filmed',
   posted: 'Posted',
 };
-
-export const verdictLabels: Record<Verdict, string> = {
-  worked: 'Worked',
-  average: 'Average',
-  flopped: "Didn't work",
-};
-
-/** Hand-written example shown where the weekly plan is locked. */
-export const exampleWeek: Array<
-  Pick<PlannedVideo, 'title' | 'purpose' | 'hook' | 'effort'> & { day: string }
-> = [
-  {
-    day: 'Mon',
-    title: 'What one night in Kasol really cost me',
-    purpose: 'reach',
-    effort: 'quick',
-    hook: 'Everyone says Kasol is cheap. Here is my actual bill.',
-  },
-  {
-    day: 'Wed',
-    title: 'The wrong bus I took, on camera',
-    purpose: 'connect',
-    effort: 'quick',
-    hook: 'This is me realising the bus is going the other way.',
-  },
-  {
-    day: 'Fri',
-    title: 'How I check a hostel before I pay',
-    purpose: 'trust',
-    effort: 'medium',
-    hook: 'I never pay for a hostel before asking this one question.',
-  },
-];
