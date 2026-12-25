@@ -5,6 +5,7 @@ import {
   dnaLimits,
   maxNicheLength,
   maxWinners,
+  reasonLimits,
   personalityTraits,
   type CreatorContext,
   type CreatorGoal,
@@ -154,10 +155,16 @@ export const parseCreatorContext = (
 
   const voice = parseVoice(value.voice);
   const winners = cleanList(value.winners, maxWinners, 240);
+  const reasons = cleanList(
+    value.reasons,
+    reasonLimits.count,
+    reasonLimits.length,
+  );
   return {
     ...basics,
     ...(voice ? { voice } : {}),
     ...(winners.length > 0 ? { winners } : {}),
+    ...(reasons.length > 0 ? { reasons } : {}),
   };
 };
 

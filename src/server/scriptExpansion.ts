@@ -1,6 +1,8 @@
 import {
   audiences,
   languages,
+  maxScriptLength,
+  minHookLength,
   platforms,
   tones,
   type Audience,
@@ -73,8 +75,8 @@ const validateExpandBody = (
 
   if (
     typeof body.originalScript !== 'string' ||
-    body.originalScript.trim().length < 5 ||
-    body.originalScript.trim().length > 3000
+    body.originalScript.trim().length < minHookLength ||
+    body.originalScript.trim().length > maxScriptLength
   ) {
     return { error: 'Original script is invalid.' };
   }
