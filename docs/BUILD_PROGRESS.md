@@ -1,10 +1,12 @@
 # Build progress, Phases 2 to 7
 
 The specification is [CLAUDE_PHASES_2_TO_7.md](CLAUDE_PHASES_2_TO_7.md). What the
-owner has to set up afterwards is collected in [PHASE_8_SETUP.md](PHASE_8_SETUP.md).
+owner has to set up afterwards is in [PHASE_8_OWNER_CHECKLIST.md](PHASE_8_OWNER_CHECKLIST.md),
+step by step, and in [PHASE_8_SETUP.md](PHASE_8_SETUP.md), with the longer lists.
 
-**Rules for this work:** everything stays local. No commits, pushes, deploys, real
-AI quota, real email or real payments. Existing migrations are never edited.
+**Rules for this work:** everything stays local, committed on the branch
+`feature/hooklab-saas-phases-2-7`. No pushes, deploys, real AI quota, real email or real
+payments. Existing migrations are never edited.
 
 Words used below: _implemented_ means the code is there; _verified locally_ means a
 test or a browser run on this computer showed it working; _awaiting live check_
@@ -21,13 +23,16 @@ means it needs a real service in Phase 8.
 | 5 Research, analytics, Creator Copilot | verified locally |
 | 6 Subscriptions and entitlements       | verified locally |
 | 7 Teams, agencies, brand deals         | verified locally |
+| 8A Audit, fixes, Git preparation       | verified locally |
 
 Starting point: `master` at `2ff737a`, all 14 checks passing before any change.
 
 ## Next task
 
-All phases are in this folder and pass every check here. What is left is the owner's part,
-in order: [PHASE_8_SETUP.md](PHASE_8_SETUP.md). Nothing was committed, pushed or deployed.
+Phase 8B: the owner decides the name and the domain, then goes on through
+[PHASE_8_OWNER_CHECKLIST.md](PHASE_8_OWNER_CHECKLIST.md). All work is committed on
+`feature/hooklab-saas-phases-2-7`. Nothing has been pushed or deployed, and `master` is
+still at `2ff737a`.
 
 ## First milestone: local development without setup
 
@@ -190,6 +195,40 @@ ideas, scripts, plans, post texts, research and Creator DNA) and `20261228100000
 | Existing accounts and guests work as before                                                        | verified locally |
 | Real invitation emails, a client on a real phone, printing the media kit                           | live check       |
 
+## Phase 8A: audit, fixes, Git preparation
+
+Migration: `20261229090000_ask_for_team_work.sql` (three rules, so that a version of the site
+from before teams doesn't show team work).
+
+| What was wrong                                                                                            | Now                                                                                           |
+| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| After going back to an old version, people in a team would see its projects among their own               | The database hides team work from versions that don't know teams                              |
+| Two people who wrote in the same project, deal or research note: the later save replaced the other's text | Both texts stay                                                                               |
+| A script's page, the project and Home could each point to another next step                               | One function decides, for all of them                                                         |
+| The posted day, link and app had to be typed again for the results                                        | They are carried along from the post                                                          |
+| On a new device, the first question or week went to the AI without what did well                          | The results are loaded first                                                                  |
+| Leaving a script lost the result of a fact check, which costs one of the day's requests                   | It is kept until the page is closed                                                           |
+| "Undone" was said before the deletion had worked                                                          | Only afterwards                                                                               |
+| On a phone, a message could lie over Send or Save for nine seconds                                        | Messages move to the top there                                                                |
+| "Back to top" could be reached with the keyboard while hidden; a button did nothing in an empty list      | Fixed                                                                                         |
+| The first download held every big page                                                                    | Create, Ask, Plan and Library load on demand: 156 KB became 80 KB                             |
+| Browser tests ran out of time now and then: the first page load also waited for the site to be built      | Each test site is built before its test starts, with a cache of its own; no time limit raised |
+| `npm run setup:check` counted a value copied from the example file as set                                 | It says so                                                                                    |
+| On GitHub all browser tests ran in a row, with ten minutes for work that takes about nine here            | Six parts side by side                                                                        |
+
+**Production readiness,** looked at in the code, the built files and the database:
+
+- All 35 tables have access rules, visitors have no rights on any table, and only four
+  functions are open to them: opening an invitation, and opening, commenting on and deciding
+  on a client link.
+- The simulators for sign-in, AI, payments and email aren't part of the shipped code, and
+  the build holds no secret and no test data.
+- Only Razorpay's signed messages start Pro. Live keys do nothing without
+  `ALLOW_LIVE_PAYMENTS`, and test keys do nothing on the production site.
+- Analytics get categories, never content. Logs hold error codes.
+- `npm run setup:check` still names what is missing: Supabase, the Redis pair (only on this
+  computer; the live site has it) and the contact address.
+
 ## Assumptions the owner may want to change
 
 | Assumption                                                                                                | Where                                                |
@@ -227,66 +266,79 @@ ideas, scripts, plans, post texts, research and Creator DNA) and `20261228100000
 
 ## Results
 
-| Date       | Command                                                                                     | Result                                                 |
-| ---------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| 2026-12-22 | `npm run check` before any change                                                           | 14 of 14 ok                                            |
-| 2026-12-22 | `npm run dev:local`, open pages, Ctrl+C                                                     | works; no process left; `.env.local` unchanged         |
-| 2026-12-22 | `npm run test:local`                                                                        | passes                                                 |
-| 2026-12-22 | `npm run check` after Phase 2                                                               | 16 of 16 ok, 36 s                                      |
-| 2026-12-22 | `npm run test:ui:studio`, axe on                                                            | 5 of 5 journeys, no accessibility problem              |
-| 2026-12-22 | `npm run test:ui:accounts`                                                                  | 4 of 4                                                 |
-| 2026-12-22 | `npm run test:ui`, accounts on and off                                                      | all six walks pass in both                             |
-| 2026-12-22 | Each new database rule broken once                                                          | 27 of 27 noticed by `test:database`                    |
-| 2026-12-22 | Screens at 375, 768, 1024, 1440                                                             | looked at; no sideways scrolling                       |
-| 2026-12-22 | `npm run check` after Phase 3                                                               | 17 of 17 ok, 22 s                                      |
-| 2026-12-22 | `npm run test:ui:film`, axe on                                                              | 5 of 5 journeys, no accessibility problem              |
-| 2026-12-22 | `npm run test:ui:studio`, axe on                                                            | 5 of 5                                                 |
-| 2026-12-22 | `npm run test:ui:accounts`                                                                  | 4 of 4                                                 |
-| 2026-12-22 | `npm run test:ui`, accounts on and off                                                      | all six walks pass in both                             |
-| 2026-12-22 | Each new Phase 3 database rule broken                                                       | 15 of 15 noticed by `test:database`                    |
-| 2026-12-25 | `npm run check` after Phase 4                                                               | 19 of 19 ok, 33 s                                      |
-| 2026-12-25 | `npm run test:ui:plan`, axe on                                                              | 8 of 8 journeys, no accessibility problem              |
-| 2026-12-25 | `npm run test:ui:posts`, axe on                                                             | 5 of 5 journeys, no accessibility problem              |
-| 2026-12-25 | `npm run test:ui:planned`, axe on                                                           | 4 of 4                                                 |
-| 2026-12-25 | `test:ui:film`, `test:ui:studio`, `test:ui:accounts`                                        | 5 of 5, 5 of 5, 4 of 4                                 |
-| 2026-12-25 | `npm run test:ui`, accounts on and off                                                      | all six walks pass in both                             |
-| 2026-12-25 | Database and storage rules of the calendar broken                                           | 66 of 66 and 24 of 24 noticed                          |
-| 2026-12-25 | `npm run check` with research                                                               | 20 of 20 ok                                            |
-| 2026-12-25 | `npm run test:ui:ask`, axe on                                                               | 8 of 8 journeys, no accessibility problem              |
-| 2026-12-25 | `test:ui:studio`, `test:ui:accounts`, `test:ui:plan`                                        | 5 of 5, 4 of 4, 8 of 8                                 |
-| 2026-12-25 | `npm run test:ui`, accounts off                                                             | all six walks pass                                     |
-| 2026-12-25 | `npm run check` with all of Phase 5                                                         | 23 of 23 ok                                            |
-| 2026-12-25 | `npm run test:ui:results`, axe on                                                           | 6 of 6 journeys, no accessibility problem              |
-| 2026-12-25 | All other browser suites; `test:ui` with accounts off and on                                | all pass                                               |
-| 2026-12-25 | `npm run check` with Phase 6                                                                | 24 of 24 ok                                            |
-| 2026-12-25 | `npm run test:ui:billing`, axe on                                                           | 4 of 4 journeys, no accessibility problem              |
-| 2026-12-25 | Each payment and sign-in rule broken once                                                   | 25 of 25 noticed by `test:billing`                     |
-| 2026-12-25 | All other browser suites; `test:ui` with accounts off and on                                | all pass                                               |
-| 2026-12-25 | Phase 1's code on the finished database: its account tests, database rules and browser walk | all pass, except three fixed lists that are longer now |
-| 2026-12-25 | `npm run check` with Phase 7                                                                | 27 of 27 ok                                            |
-| 2026-12-25 | `npm run test:ui:teams`, `test:ui:deals`, axe on                                            | 7 of 7, 9 of 9, no accessibility problem               |
-| 2026-12-25 | All eleven other browser suites, `test:ui` with accounts off and on                         | all pass                                               |
-| 2026-12-25 | `test:ui:teams` beside `test:ui:film`, in the last full round                               | failed once: every sign-in met an empty page           |
-| 2026-12-25 | The same pair on one shared Vite cache, then on a cache each                                | 3 of 4 rounds fail; 0 of 4 fail. Test sites fixed      |
-| 2026-12-25 | After the fix: `npm run check`                                                              | 27 of 27 ok                                            |
-| 2026-12-25 | After the fix: that pair three times, then all other browser suites, axe on                 | all pass                                               |
+| Date       | Command                                                                                                        | Result                                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 2026-12-22 | `npm run check` before any change                                                                              | 14 of 14 ok                                                    |
+| 2026-12-22 | `npm run dev:local`, open pages, Ctrl+C                                                                        | works; no process left; `.env.local` unchanged                 |
+| 2026-12-22 | `npm run test:local`                                                                                           | passes                                                         |
+| 2026-12-22 | `npm run check` after Phase 2                                                                                  | 16 of 16 ok, 36 s                                              |
+| 2026-12-22 | `npm run test:ui:studio`, axe on                                                                               | 5 of 5 journeys, no accessibility problem                      |
+| 2026-12-22 | `npm run test:ui:accounts`                                                                                     | 4 of 4                                                         |
+| 2026-12-22 | `npm run test:ui`, accounts on and off                                                                         | all six walks pass in both                                     |
+| 2026-12-22 | Each new database rule broken once                                                                             | 27 of 27 noticed by `test:database`                            |
+| 2026-12-22 | Screens at 375, 768, 1024, 1440                                                                                | looked at; no sideways scrolling                               |
+| 2026-12-22 | `npm run check` after Phase 3                                                                                  | 17 of 17 ok, 22 s                                              |
+| 2026-12-22 | `npm run test:ui:film`, axe on                                                                                 | 5 of 5 journeys, no accessibility problem                      |
+| 2026-12-22 | `npm run test:ui:studio`, axe on                                                                               | 5 of 5                                                         |
+| 2026-12-22 | `npm run test:ui:accounts`                                                                                     | 4 of 4                                                         |
+| 2026-12-22 | `npm run test:ui`, accounts on and off                                                                         | all six walks pass in both                                     |
+| 2026-12-22 | Each new Phase 3 database rule broken                                                                          | 15 of 15 noticed by `test:database`                            |
+| 2026-12-25 | `npm run check` after Phase 4                                                                                  | 19 of 19 ok, 33 s                                              |
+| 2026-12-25 | `npm run test:ui:plan`, axe on                                                                                 | 8 of 8 journeys, no accessibility problem                      |
+| 2026-12-25 | `npm run test:ui:posts`, axe on                                                                                | 5 of 5 journeys, no accessibility problem                      |
+| 2026-12-25 | `npm run test:ui:planned`, axe on                                                                              | 4 of 4                                                         |
+| 2026-12-25 | `test:ui:film`, `test:ui:studio`, `test:ui:accounts`                                                           | 5 of 5, 5 of 5, 4 of 4                                         |
+| 2026-12-25 | `npm run test:ui`, accounts on and off                                                                         | all six walks pass in both                                     |
+| 2026-12-25 | Database and storage rules of the calendar broken                                                              | 66 of 66 and 24 of 24 noticed                                  |
+| 2026-12-25 | `npm run check` with research                                                                                  | 20 of 20 ok                                                    |
+| 2026-12-25 | `npm run test:ui:ask`, axe on                                                                                  | 8 of 8 journeys, no accessibility problem                      |
+| 2026-12-25 | `test:ui:studio`, `test:ui:accounts`, `test:ui:plan`                                                           | 5 of 5, 4 of 4, 8 of 8                                         |
+| 2026-12-25 | `npm run test:ui`, accounts off                                                                                | all six walks pass                                             |
+| 2026-12-25 | `npm run check` with all of Phase 5                                                                            | 23 of 23 ok                                                    |
+| 2026-12-25 | `npm run test:ui:results`, axe on                                                                              | 6 of 6 journeys, no accessibility problem                      |
+| 2026-12-25 | All other browser suites; `test:ui` with accounts off and on                                                   | all pass                                                       |
+| 2026-12-25 | `npm run check` with Phase 6                                                                                   | 24 of 24 ok                                                    |
+| 2026-12-25 | `npm run test:ui:billing`, axe on                                                                              | 4 of 4 journeys, no accessibility problem                      |
+| 2026-12-25 | Each payment and sign-in rule broken once                                                                      | 25 of 25 noticed by `test:billing`                             |
+| 2026-12-25 | All other browser suites; `test:ui` with accounts off and on                                                   | all pass                                                       |
+| 2026-12-25 | Phase 1's code on the finished database: its account tests, database rules and browser walk                    | all pass, except three fixed lists that are longer now         |
+| 2026-12-25 | `npm run check` with Phase 7                                                                                   | 27 of 27 ok                                                    |
+| 2026-12-25 | `npm run test:ui:teams`, `test:ui:deals`, axe on                                                               | 7 of 7, 9 of 9, no accessibility problem                       |
+| 2026-12-25 | All eleven other browser suites, `test:ui` with accounts off and on                                            | all pass                                                       |
+| 2026-12-25 | `test:ui:teams` beside `test:ui:film`, in the last full round                                                  | failed once: every sign-in met an empty page                   |
+| 2026-12-25 | The same pair on one shared Vite cache, then on a cache each                                                   | 3 of 4 rounds fail; 0 of 4 fail. Test sites fixed              |
+| 2026-12-25 | After the fix: `npm run check`                                                                                 | 27 of 27 ok                                                    |
+| 2026-12-25 | After the fix: that pair three times, then all other browser suites, axe on                                    | all pass                                                       |
+| 2026-12-25 | Each screen as guest, new and returning creator, Pro, owner, editor, viewer and client, 375 to 1440 px, axe on | no accessibility problem, no sideways scrolling                |
+| 2026-12-25 | Every button and link pressed as guest, creator and owner, 1440 px                                             | about 450; no page error, no dead link; two small faults fixed |
+| 2026-12-26 | A fresh copy of the branch: `npm ci`, `npm run check`                                                          | 27 of 27 ok, 26 s                                              |
+| 2026-12-26 | All 13 browser suites on that copy, `test:ui` with accounts off and on, three at a time, axe on                | all pass, no accessibility problem                             |
+| 2026-12-26 | `test:ui:results` beside `npm run check`, three times                                                          | 3 of 3 pass                                                    |
+| 2026-12-26 | `test:ui:teams`, `test:ui:film` and `test:ui:results` side by side, twice                                      | all pass                                                       |
+| 2026-12-26 | Every new commit searched for secrets, values from `.env.local`, personal data                                 | none                                                           |
 
 ## Open issues
 
-- On a new device that opens Ask or Plan first, the first request goes without what did well.
+**Before launch**
+
+- Nothing has been tried against a real Supabase, Google, Resend, Razorpay or Upstash from
+  this branch. The checklist's step 8H does that.
+- The privacy and terms pages are drafts. Pages for prices, refunds, contact and "about us"
+  don't exist; Razorpay asks for them before real payments.
+- On Google's free tier, texts may be used to improve its products. The privacy page doesn't
+  say that, so switch to paid use first.
+
+**Known limits**
+
+- There is no button to delete an account. The owner does it in Supabase.
 - Spreadsheets with one row per day for a whole channel can't be used; the rows are left out
   and the page says why.
-- A message with "Undo" can cover a button at the bottom of a phone screen for nine seconds.
-- The result of a fact check isn't kept; leaving the script loses it.
-- Undoing an idea or a new planned video that came from Ask says "done" before the deletion
-  is confirmed. If it fails, the item comes back with a message.
-- A personal brand deal can't be moved to a team. When its project moves, the deal loses the link.
-- Nothing reminds of a due day by email; it is shown in HookLab and in the calendar file.
-- Phase 1's code runs on the new database, but it doesn't know teams: after going back that
-  far, people in a team would see its projects among their own.
-- Nothing is sent or reminded for tasks, comments and reviews; they are on the team's home.
-- Between 768 and 1279 px the creator a team writes for is changed on the Creator DNA page.
-- Two people who edit the same research note: the later save wins.
-- `test:ui:results` timed out once at sign-in while the full check ran beside it, and passed
-  every time since. Probably the shared cache that is now fixed (local sites with different
-  options rebuilt one Vite cache under each other); not proven for that run.
+- A personal brand deal can't be moved to a team. When its project moves, the deal loses the
+  link.
+- Nothing is sent or reminded for due days, tasks, comments and reviews. They are shown in
+  HookLab, and due days in the calendar file.
+- Two people who change the same short field at the same moment (a title, a day, an amount):
+  the later save wins.
+- The result of a fact check is gone after the page is closed or reloaded.
+- The sign-up form has no CAPTCHA.
+- `api/` has exactly the 12 functions that Vercel's free plan allows.
