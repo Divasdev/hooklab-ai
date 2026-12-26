@@ -212,9 +212,8 @@ an unreachable Redis would turn visitors away, and never calls the AI.
 ## Checks
 
 Run `npm run check` for lint, TypeScript, production build and regression tests.
-None of them call the AI model or a real Supabase project. Four browser tests walk
-through the guest app, accounts, the way from an idea to a finished script, and
-filming it;
+None of them call the AI model or a real Supabase project. Thirteen browser tests walk
+through the app the way guests, creators, teams and clients do;
 [the testing guide](docs/TESTING.md) explains how to run them. GitHub runs
 all of it on every push.
 

@@ -383,7 +383,7 @@ you, fixing it, and running the guest walk against the new address.
 
 **What needs you:** entering the settings, and your yes to the push.
 
-**It worked if:** both jobs under GitHub's **Actions** are green, the address opens,
+**It worked if:** all jobs under GitHub's **Actions** are green, the address opens,
 `/api/health` there answers `"ok":true`, and the sign-in page offers to create an account.
 
 **Common mistakes**

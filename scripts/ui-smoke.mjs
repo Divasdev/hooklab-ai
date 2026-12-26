@@ -4,14 +4,18 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { startGuestSite } from './site-with-accounts.mjs';
+
 /**
  * Walks through the app in a real browser with every API reply mocked, on a
- * phone and a desktop size at the same time. No AI request is ever made.
+ * phone and a desktop size at the same time. No AI request is ever made. It
+ * starts a site of its own, unless TEST_BASE_URL names one.
  */
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const output = await mkdtemp(join(tmpdir(), 'hooklab-ui-'));
-const baseURL = process.env.TEST_BASE_URL || 'http://127.0.0.1:5174';
+const ownSite = process.env.TEST_BASE_URL ? null : await startGuestSite();
+const baseURL = process.env.TEST_BASE_URL || ownSite.url;
 const validKey = 'HL1-creator01-20991231-0123456789abcdef01234567';
 
 const frameworks = [
@@ -905,4 +909,5 @@ runs.push(
   })(),
 );
 await Promise.all(runs);
+await ownSite?.close();
 console.log(`Screenshots and exports: ${output}`);

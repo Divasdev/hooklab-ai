@@ -81,6 +81,23 @@ const sampleNotice = {
   ],
 };
 
+/** The site as a guest finds it without any settings: no accounts, no AI key. */
+export const startGuestSite = async () => {
+  blankSettings();
+  const vite = await createServer({
+    root,
+    cacheDir: ownCache(),
+    server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
+    logLevel: 'error',
+  });
+  await vite.listen();
+  await buildPages(vite);
+  return {
+    url: `http://127.0.0.1:${vite.httpServer.address().port}`,
+    close: () => vite.close(),
+  };
+};
+
 export const startSite = async ({
   sampleAi = false,
   /** Paid plans through the local simulator. Without it they aren't set up. */

@@ -263,7 +263,7 @@ only the migration files that are new there.
 2. [ ] Create one account there by hand and delete it again, to see that emails arrive.
 3. [ ] In Vercel, for **Production** only, set the required names from
        [part 11](#11-all-settings). Use new secrets, never those of the test site.
-4. [ ] Push to `master`. Both jobs under GitHub's **Actions** have to be green.
+4. [ ] Push to `master`. All jobs under GitHub's **Actions** have to be green.
 5. [ ] Open these addresses directly, because the routing can't be tested on a computer:
        `/`, `/for/travel`, `/app`, `/app/create`, `/login`, `/dashboard`,
        `/privacy`, a shared link, and an address that doesn't exist.

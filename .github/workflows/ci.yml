@@ -25,10 +25,27 @@ jobs:
       - run: npm ci
       - run: npm run check
 
+  # In parts that run side by side, because all of them in a row take too long.
   browser:
-    name: Browser test
+    name: Browser test (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: guest, whole journey
+            suites: test:ui test:ui:journey
+          - part: accounts, scripts
+            suites: test:ui:accounts test:ui:studio
+          - part: filming, posts, a planned day
+            suites: test:ui:film test:ui:posts test:ui:planned
+          - part: plan, research
+            suites: test:ui:plan test:ui:ask
+          - part: results, Pro
+            suites: test:ui:results test:ui:billing
+          - part: teams, brand deals
+            suites: test:ui:teams test:ui:deals
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,33 +56,6 @@ jobs:
       # Not a project dependency: only this test needs it, and it is large.
       - run: npm install --no-save playwright@1.66.1
       - run: npx playwright install --with-deps chromium
-      - name: Start the site and walk through it
-        run: |
-          npx vite --host 127.0.0.1 --port 5174 --strictPort &
-          timeout 30 sh -c 'until curl -sf http://127.0.0.1:5174/ > /dev/null; do sleep 1; done'
-          npm run test:ui
-      # Starts its own site next to a stand-in for Supabase: no keys needed.
-      - name: Walk through accounts, projects and settings
-        run: npm run test:ui:accounts
-      - name: Take one video from sign-up to its results
-        run: npm run test:ui:journey
-      - name: Walk from an idea to a finished script
-        run: npm run test:ui:studio
-      - name: Walk from a script to the last take
-        run: npm run test:ui:film
-      - name: Work through a planned day from Today and Home
-        run: npm run test:ui:planned
-      - name: Walk from a script to a published post
-        run: npm run test:ui:posts
-      - name: Plan a week, move it and take it along
-        run: npm run test:ui:plan
-      - name: Walk from a results file to the next idea
-        run: npm run test:ui:results
-      - name: Collect sources, check facts and ask about a project
-        run: npm run test:ui:ask
-      - name: Get Pro, keep it and leave it, with a stand-in for payments
-        run: npm run test:ui:billing
-      - name: Work in a team, ask for a review and show it to a client
-        run: npm run test:ui:teams
-      - name: Walk from a brand's brief to a recorded payment
-        run: npm run test:ui:deals
+      # Each suite starts its own site next to stand-ins, so no keys are needed.
+      - name: Walk through the site
+        run: for suite in ${{ matrix.suites }}; do npm run "$suite"; done
