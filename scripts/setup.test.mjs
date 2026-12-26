@@ -48,6 +48,19 @@ assert.match(
   part({ VITE_SUPABASE_ANON_KEY: 'x' }, 'Accounts').problems.join(),
   /older name/,
 );
+// A value copied from the example file isn't a setting.
+const copied = {
+  ...required,
+  GEMINI_API_KEY: 'your_gemini_api_key_here',
+  VITE_SUPABASE_URL: 'https://your-project-ref.supabase.co',
+};
+assert.deepEqual(part(copied, 'AI').problems, [
+  'GEMINI_API_KEY still holds the example text',
+]);
+assert.deepEqual(part(copied, 'Accounts').problems, [
+  'VITE_SUPABASE_URL still holds the example text',
+]);
+assert.deepEqual(part(required, 'Accounts').problems, []);
 const claims = Buffer.from('{"role":"service_role"}').toString('base64url');
 for (const key of ['sb_secret_x', `x.${claims}.x`]) {
   const { problems } = part(

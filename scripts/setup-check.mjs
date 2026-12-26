@@ -21,12 +21,21 @@ const isSecretKey = (key) => {
   }
 };
 const siteAddress = /^https:\/\/[^/\s]+\/?$/;
+/** Text copied from an example, such as your_key_here or your-domain.com. */
+const isExample = (value) => /(^|[^a-z])your[-_]|placeholder/i.test(value);
 
 /** One entry per part: what is missing or wrong, and whether launch needs it. */
 export const checkSetup = (read, { isForProduction = false } = {}) => {
   const get = (name) => read(name)?.trim() ?? '';
+  const isReal = (name) => Boolean(get(name)) && !isExample(get(name));
   const missing = (...names) =>
-    names.filter((name) => !get(name)).map((name) => `${name} isn't set`);
+    names
+      .filter((name) => !isReal(name))
+      .map((name) =>
+        get(name)
+          ? `${name} still holds the example text`
+          : `${name} isn't set`,
+      );
 
   const usesClaude = get('AI_PROVIDER').toLowerCase() === 'claude';
   const geminiKeys = ['', '_1', '_2', '_3', '_4', '_5'].map(
@@ -58,12 +67,14 @@ export const checkSetup = (read, { isForProduction = false } = {}) => {
       name: 'AI',
       isRequired: true,
       problems: [
-        ...(geminiKeys.every((name) => !get(name)) &&
-        !(usesClaude && get('ANTHROPIC_API_KEY'))
-          ? ["GEMINI_API_KEY isn't set"]
-          : []),
-        ...(usesClaude && !get('ANTHROPIC_API_KEY')
-          ? ["ANTHROPIC_API_KEY isn't set, so Gemini is used"]
+        ...(geminiKeys.some(isReal) ||
+        (usesClaude && isReal('ANTHROPIC_API_KEY'))
+          ? []
+          : missing('GEMINI_API_KEY')),
+        ...(usesClaude
+          ? missing('ANTHROPIC_API_KEY').map(
+              (problem) => `${problem}, so Gemini is used`,
+            )
           : []),
       ],
     },
