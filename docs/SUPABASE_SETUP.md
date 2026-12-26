@@ -23,11 +23,12 @@ Use an empty project. If you already have one, open **Table Editor** first: if i
 has tables named `profiles`, `projects` or similar, create a new project instead
 of running the files below on it.
 
-Better still, make two projects: one to try things in and one for the live site.
+Better still, make two projects: one to try things in and one for the live site. Put each
+in an organization of its own, because a paid plan counts for a whole organization.
 
 ## 2. Create the tables
 
-The eleven files in `supabase/migrations/` create every table, access rule and
+The twelve files in `supabase/migrations/` create every table, access rule and
 the picture bucket. They only add things. Run them once, in the order of their
 names.
 
@@ -55,6 +56,7 @@ continue with the next:
 9. `20261227090000_billing.sql`
 10. `20261228090000_teams.sql`
 11. `20261228100000_deals.sql`
+12. `20261229090000_ask_for_team_work.sql`
 
 If you start in the browser and move to the command line later, tell it what has
 already run, once per file:
@@ -71,6 +73,7 @@ npx supabase migration repair --status applied 20261226100000 --remote
 npx supabase migration repair --status applied 20261227090000 --remote
 npx supabase migration repair --status applied 20261228090000 --remote
 npx supabase migration repair --status applied 20261228100000 --remote
+npx supabase migration repair --status applied 20261229090000 --remote
 ```
 
 **Check it.** Table Editor shows thirty-five tables: `profiles`, `creator_profiles`,
@@ -106,14 +109,19 @@ its access rules will be missing.
 |               | `http://localhost:5173/reset-password` (same)                              |
 
 Add the same two addresses for every domain you use. For Vercel previews, add the
-address of the preview you are testing, or a pattern such as
-`https://hooklab-ai-*.vercel.app/**`. Use that pattern only in a test project.
+address of the branch you are testing, copied from the deployment's page in Vercel. A
+pattern such as `https://*-<your-vercel-team>.vercel.app/**` works for all previews; use
+it only in a test project.
 
 **Authentication > Providers > Email**
 
 - Email: on. **Confirm email**: on.
-- Minimum password length: 8, the same as the sign-up form.
-- Leaked password protection: on, if your plan has it.
+- Minimum password length: 8, the same as the sign-up form. Leave required characters off,
+  because the form doesn't mention them.
+- Leaked password protection: on, if your plan has it (Pro and up).
+
+Leave CAPTCHA protection off. The sign-up form has no field for it yet, so nobody could
+sign up.
 
 ## 5. Connect the site
 
@@ -133,7 +141,7 @@ already in the published files, so replace it in Supabase at once if that happen
 
 **On your computer:** add both to `.env.local` and restart `npm run dev`. If your
 file has `VITE_SUPABASE_ANON_KEY` from an older guide, that name isn't read. Add
-the new one next to it. Supabase is retiring the old `anon` keys in early 2027.
+the new one next to it. `npm run setup:check` says when a value is still example text. Supabase is retiring the old `anon` keys in early 2027.
 
 **On Vercel:** **Project > Settings > Environment Variables**, add both for
 Production, then **redeploy**. They are built into the pages, so a change does
@@ -150,7 +158,9 @@ team, and at most 2 messages per hour.
    Amazon SES, and verify a domain you own. A `vercel.app` address can't be used
    for this, so you need your own domain first.
 2. Enter its details under **Authentication > Emails > SMTP Settings**.
-3. Raise the hourly email limit under **Authentication > Rate Limits**.
+3. Raise the hourly email limit under **Authentication > Rate Limits**. It starts at 30
+   an hour with your own service, and one person can ask for an email once a minute.
+4. Switch click tracking off at the email service. It rewrites links, and these break.
 
 Then change two templates under **Authentication > Emails**. With the standard
 ones, a link only works in the browser where it was requested. Many people sign
@@ -192,8 +202,9 @@ is broken while you skip this.
 1. In [Google Cloud](https://console.cloud.google.com/auth/overview), create a
    project and fill in **Branding** (name, support email, links to `/privacy` and
    `/terms`).
-2. **Audience**: External. While it says "Testing", only the test users you list
-   can sign in. Publish it when you open sign-up.
+2. **Audience**: External. Publish it ("In production") when you open sign-up. "Testing"
+   is meant for up to 100 listed test users; Google makes an exception for apps that ask
+   only for name, email and picture, as HookLab does.
 3. **Data Access**: `openid`, `userinfo.email` and `userinfo.profile`. Don't add
    others; they can require a long review.
 4. **Clients > Create client > Web application**:

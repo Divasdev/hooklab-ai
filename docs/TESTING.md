@@ -63,6 +63,11 @@ the site's own server code; only the AI and the database are stand-ins. To run o
 words from its name: `npm run test:ui:studio -- "phone: idea"`. `TEST_BASE_URL` points
 `test:ui` at another address.
 
+Before the first journey starts, each test site builds every page once (`buildPages` in
+`scripts/site-with-accounts.mjs`) and keeps a build cache of its own. Without that, the
+first page load also waited for the build, and on a busy computer it ran out of time. So
+suites can run alone or beside each other; three at a time is a good number for eight cores.
+
 With `AXE_PATH` set to axe-core's `axe.min.js`, they also report
 accessibility problems on every screen it photographs.
 

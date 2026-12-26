@@ -106,7 +106,9 @@ Supabase replies are turned into the app's own types in the services, so nothing
 above them knows column names.
 
 The Supabase client (61 KB) and the project form's checks are downloaded only
-when needed. Guests never load them.
+when needed. Guests never load them. Create, Ask, Plan and Library are files of their own
+as well: the one that is asked for is fetched at once, the others a moment later, so that
+changing tabs doesn't wait.
 
 ## Database
 
@@ -211,6 +213,9 @@ repeating a request whose answer got lost, opens the first project.
 number; an answer meant for an older set is dropped. Changed words keep their old
 scores only as "outdated", and those are left out of sorting and exports.
 
+**The next step** of a project comes from one function, `src/utils/projectStep.ts`. Home,
+the project's page and its scripts ask it, so they never point to different things.
+
 **A script being edited** is a session outside React
 (`src/utils/scriptSession.ts`), so it survives a visit to another page.
 
@@ -269,6 +274,14 @@ scores only as "outdated", and those are left out of sorting and exports.
   changes, the page says which texts are older than it.
 - HookLab doesn't post to any platform. The creator copies or downloads the texts,
   posts them, and marks them as posted with an optional link.
+
+**Notes that two people write at once.** The longer texts of projects, deals and research
+notes are merged when they are saved: `storeTexts` in `src/services/workspace.ts` reads the
+stored text, puts both changes together line by line (`mergeText` in
+`src/utils/mergeChanges.ts`) and writes only if nobody saved in between; otherwise it reads
+again. Where both changed the same line, both versions stay, one below the other. Short
+fields, such as a title, a day or an amount, are sent only when they were changed, and there
+the later save wins.
 
 **Figures.** What the creator typed counts as fact. A figure the AI added is
 listed in `check_numbers`, shown as "check this", and turned into `___` when an
@@ -344,6 +357,12 @@ access at that moment, and the work stays.
   to a team or back, or moves it, with its hooks, scripts, filming notes, plan, post texts
   and research. Results, My Voice, history, Pro and payments stay personal. Each person
   uses their own daily allowance, in a team too.
+- **Older versions of the site** don't know teams and would show team work among someone's
+  own. So the site says that it knows them: `src/lib/supabase.ts` adds `teams=1` to the
+  header that names the client, and three rules in the database
+  (`20261229090000_ask_for_team_work.sql`) hide team work from a version that doesn't say
+  so. This is for going back to an old version, not for safety: who may read what is decided
+  by the other rules.
 - **Switching workspaces** (`WorkspaceProvider`) takes the old pages away first, so a late
   save can't land in the other workspace. Browser data and loaded data carry the team's id.
 - **Invitations** work once, for seven days, for the invited and confirmed address only.
@@ -433,8 +452,9 @@ plan, it says so instead of treating someone as a free visitor.
   period.
 - No button to delete an account: it needs a privileged server function. Until
   then, do it in the Supabase dashboard (see SUPABASE_SETUP.md, step 8).
-- Two devices editing the same project notes at the same moment: the last save
-  wins. Scripts are safer; see above.
+- Two people who change the same short field at the same moment (a title, a day, an
+  amount): the later save wins. Scripts and longer notes keep both; see above.
+- The result of a fact check is kept until the page is closed or reloaded.
 - The project list loads all projects at once, which is fine up to the limit of
   1,000.
 - A team has no plan of its own. What a team should cost is an open decision.

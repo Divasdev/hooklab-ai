@@ -34,7 +34,8 @@ Everything works without signing up. A free account adds projects, a fuller crea
    with sample accounts and sample AI, and prints how to sign in. Your `.env.local`
    isn't used.
 
-5. To run it for real, follow [the setup guide](docs/PHASE_8_SETUP.md).
+5. To run it for real, follow [the owner's checklist](docs/PHASE_8_OWNER_CHECKLIST.md)
+   and [the setup guide](docs/PHASE_8_SETUP.md) with its longer lists.
    `npm run setup:check` lists what is set in `.env.local` and what is missing, by
    name.
 

@@ -28,7 +28,8 @@ Visits, generated hooks and AI scores alone do not show that.
 
 ## Release checks
 
-Follow [the setup guide](PHASE_8_SETUP.md) from top to bottom. It has the order, the test
+Follow [your checklist](PHASE_8_OWNER_CHECKLIST.md) step by step.
+[The setup guide](PHASE_8_SETUP.md) has the details: the test
 site, the walk with two accounts, payments in test mode, and how to go back. Run
 `npm run check` before every release, and see [TESTING.md](TESTING.md) for the browser
 tests.

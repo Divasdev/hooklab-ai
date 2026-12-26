@@ -3,6 +3,10 @@
 Everything that is left needs your accounts, your money or your decisions. This guide
 lists it in the order to do it. Work from top to bottom; each part says what it needs.
 
+**New to this? Start with [your checklist](PHASE_8_OWNER_CHECKLIST.md).** It explains each
+step from 8B to 8L: why, where, which values, and what can wait. It sends you here for the
+long lists.
+
 **Nothing here has been tried against a real service.** The code was tested on one
 computer with stand-ins for Supabase, Razorpay, email and the AI. That is why most steps
 end with something to check. Tick a box only after you have seen it happen.
@@ -56,13 +60,19 @@ by name. It never prints a value and contacts nobody.
 
 - [ ] **Account:** buy the domain and add it in Vercel under **Settings > Domains**. A
       `vercel.app` address can't send email, and without email nobody outside your own
-      Supabase team can sign up.
+      Supabase team can sign up. Keep the old address open for some weeks: what a guest
+      saved is in their browser, separately for each address.
 - [ ] Replace `https://hooklab-ai.vercel.app` in `src/config/site.ts`, `index.html` and
       `public/robots.txt`, then run `npm run check`.
 - [ ] **Account:** move the Vercel project to a paid plan before you earn money with it.
-      The free plan is for non-commercial use. It also limits how many server functions a
-      site may have, which was 12 for a site like this one. HookLab has exactly 12, so if a
-      deployment on the free plan complains about functions, this is why.
+      The free plan is for "personal or non-commercial use" (Vercel's terms, section 4). It
+      also allows 12 server functions for each deployment, one for every file in `api/`.
+      HookLab has exactly 12, so one more file there needs the paid plan.
+- [ ] **Account:** connect the Google project of the live key to a billing account, and set a
+      spending limit in [AI Studio](https://aistudio.google.com/spend). On the free tier
+      Google may use what is sent to improve its products and people may read it; creators
+      send unpublished scripts. For visitors in the EU, the UK and Switzerland Google allows
+      only the paid tier. Then set `DAILY_REQUEST_BUDGET` below your Google limit.
 - [ ] **Account:** check that Vercel has the settings the site runs on today:
       `GEMINI_API_KEY`, and the pair for Upstash Redis. `/api/health` on the live site
       answers `{"ok":true,"ai":true,"limits":true}` when both work.
@@ -75,8 +85,9 @@ On Vercel that is a preview: the address you get when you push a branch other th
 
 **Supabase** (needs: nothing). Follow [SUPABASE_SETUP.md](SUPABASE_SETUP.md).
 
-- [ ] **Account:** create two projects, one to test and one for the live site. The steps
-      here are for the test project.
+- [ ] **Account:** create two projects, one to test and one for the live site, each in an
+      organization of its own: a paid plan counts for a whole organization. The steps here
+      are for the test project.
 - [ ] Run every file in `supabase/migrations/`, in the order of their names (step 2 there).
       They create the tables, the access rules and the picture storage.
 - [ ] Storage shows one bucket, `avatars`, marked private (step 3).
@@ -87,17 +98,26 @@ On Vercel that is a preview: the address you get when you push a branch other th
 **Vercel** (needs: the Supabase project). Under **Settings > Environment Variables**, for
 **Preview** only:
 
-- [ ] `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` of the test project.
-      `.env.local` on your computer still has `VITE_SUPABASE_ANON_KEY`; that name isn't
-      read any more.
+- [ ] `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` of the test project. What
+      `.env.local` on your computer has for Supabase is example text under an older name
+      (`VITE_SUPABASE_ANON_KEY`). It opens nothing, so there is nothing to copy from there.
 - [ ] `GEMINI_API_KEY`, `VITE_CONTACT_EMAIL`, and `LICENSE_SECRET` made with
-      `npm run license -- --new-secret`. Use another secret than on the live site.
-- [ ] Upstash can wait. Without it a preview counts in memory, and the counts reset.
+      `npm run license -- --new-secret`. Use another secret than on the live site. Take the
+      Google key from a second Google project: keys of one project share one limit, so
+      tests would use up what visitors have.
+- [ ] Upstash can wait. Without it a preview counts in memory, and the counts reset. If the
+      live Upstash settings are switched on for Preview too, take them away there: the test
+      site would count into the live numbers.
 - [ ] Previews ask for a Vercel login by default. Emails, a second person and Razorpay
-      can't pass that. Under **Settings > Deployment Protection**, switch it off while you
-      test, or use the bypass address Vercel offers there.
-- [ ] Commit the work and push it as a **branch**, not to `master`: that would put it live.
-      Until then all of it exists only on your computer. Then open the preview.
+      can't pass that. Under **Settings > Deployment Protection**, switch **Vercel
+      Authentication** off while you test. If you leave it on, Razorpay's webhook still
+      gets through with `?x-vercel-protection-bypass=<secret>` behind its address; the
+      secret comes from "Protection Bypass for Automation" on the same page.
+- [ ] Push the branch `feature/hooklab-saas-phases-2-7`, not `master`: that would put it
+      live. The work is committed, but until the push it exists only on your computer.
+- [ ] Copy the address of the **branch** from the deployment's page in Vercel. It stays the
+      same with every later push. Enter it in Supabase as the test project's Site URL, and
+      with the two return addresses.
 
 **Email** (needs: the domain). For a test with your own two addresses you can skip this
 if both belong to members of your Supabase team. The built-in email reaches only them,
@@ -108,7 +128,11 @@ at most 2 an hour.
 - [ ] In Supabase, enter it under **Authentication > Emails > SMTP Settings**, raise the
       hourly limit, and paste the two email texts from step 6 of the Supabase guide.
 - [ ] Mind the free amounts. Resend's free plan sends 100 emails a day. On the day
-      you announce the site, that is 100 sign-ups at most.
+      you announce the site, that is 100 sign-ups at most. With your own service, Supabase
+      starts at 30 an hour until you raise it.
+- [ ] Leave click tracking off at the email service, and CAPTCHA off in Supabase. The first
+      breaks the links; for the second the sign-up form has no field yet, so nobody could
+      sign up.
 
 ## 4. Walk through the test site
 
@@ -137,6 +161,9 @@ surprises you.
 - [ ] Open the link with another account: it is refused. Open it as B: B is in.
 - [ ] A's own projects don't show for B. Open one, choose "Share with a team" and copy it:
       now B sees the copy, and A still has the original.
+- [ ] A's list of projects shows only A's own ones until A changes to the team at the top.
+      If the team's projects show among them, the version label the site sends doesn't reach
+      the database (see [ARCHITECTURE.md](ARCHITECTURE.md), Teams).
 - [ ] As B, write a script and ask for a review. As A, approve it. Change one word: the page
       says that it has changed since then.
 - [ ] As A, make a client link for that script. Open it on the phone without signing in:
@@ -184,14 +211,16 @@ their documentation of December 2026.
 **Set up**
 
 1. **Account:** open the Razorpay dashboard in test mode and check that Subscriptions is
-   switched on for you. Razorpay may have to do that.
+   switched on for you, under Payment Products. Razorpay may have to do that. It needs
+   "Flash checkout" under **Account & Settings > Checkout Features**.
 2. Under **Subscriptions > Plans**, create a plan for every 1 month and one for every 1
-   year. A plan's price can't be changed later; a new price is a new plan.
-3. Under **Account & Settings > API Keys**, create a test key.
+   year. A plan can't be changed or deleted later; a new price is a new plan.
+3. Under **Account & Settings > Websites & API keys**, create a test key. The secret can be
+   saved only at that moment.
 4. Under **Account & Settings > Webhooks**, add
    `https://<preview address>/api/billing-webhook` with a long random secret, your email
    for alerts, and these events: all that start with `subscription.`, and
-   `refund.processed`.
+   `refund.processed`. In test mode the code Razorpay asks for is `754081`.
 5. In Vercel, for **Preview** only, set the names below and redeploy.
 6. With the same settings in `.env.local`, `npm run billing:check` names what is missing.
 
@@ -204,7 +233,9 @@ their documentation of December 2026.
 | `BILLING_MONTHLY_AMOUNT`, `BILLING_YEARLY_AMOUNT` | the same prices in paise: 100 is one rupee                         |
 | `BILLING_CURRENCY`, `BILLING_GRACE_DAYS`          | optional: `INR`, and 3 days of Pro after a failed renewal (0–14)   |
 
-**Try it**
+**Try it.** Razorpay's test cards include Visa `4718 6091 0820 4366` and Mastercard
+`5104 0155 5555 5558`, with any CVV and a date in the future. To charge a subscription now,
+use **Charge this now** on its page in Razorpay, and choose success or failure.
 
 | Done | Do                                                          | Expect                                                      |
 | ---- | ----------------------------------------------------------- | ----------------------------------------------------------- |
@@ -246,7 +277,10 @@ holds scripts or hooks.
 
 ## 7. Real payments
 
-Needs: part 5 without surprises, and a business that Razorpay has approved.
+Needs: part 5 without surprises, and Razorpay's approval of you and your site. Individuals
+can apply, with a PAN and a bank account. Razorpay looks for pages about you, contact,
+prices, terms, privacy and refunds. **HookLab has only terms and privacy**; the other four
+have to be written once you have decided prices and refunds.
 
 1. [ ] **Account:** in Razorpay's live mode, create the plans, the key and the webhook
        again, with the real address of the site.
@@ -336,10 +370,10 @@ Gemini. Try it on the test site first and compare the two in Hinglish; nobody ha
    plan only the one directly before can be chosen.
 2. Settings aren't rolled back. If a setting was the cause, change it and redeploy.
 3. Leave the database as it is. The migration files only add things. The version from
-   before this work was tried on the new database, and its own tests pass there. **One
-   exception:** it doesn't know teams, so people in a team would see the team's projects
-   among their own. Nobody outside the team sees anything, and nothing is lost. Going back
-   that far is only for the first days, before anyone has started a team.
+   before this work was tried on the new database, and its own tests pass there. It doesn't
+   know teams and simply doesn't get their work to see, and everything is there again once
+   you are back on the new version. Its Pro page knows no subscriptions: while it runs,
+   people who subscribed are on the free limits.
 4. Once it is fixed, push, and **promote** the new deployment by hand. After a rollback
    Vercel stops putting new versions live until you do.
 
